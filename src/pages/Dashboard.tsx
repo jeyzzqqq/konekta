@@ -6,7 +6,7 @@ import { supabase } from '../lib/supabase.ts'
 export default function Dashboard() {
   const { user, signOut } = useAuth()
   const navigate = useNavigate()
-  const [connectionStatus, setConnectionStatus] = useState('Chine-check ang koneksyon...')
+  const [connectionStatus, setConnectionStatus] = useState('Checking connection...')
   const [error, setError] = useState('')
 
   useEffect(() => {
@@ -36,7 +36,7 @@ export default function Dashboard() {
     setError('')
     const { error: signOutError } = await signOut()
     if (signOutError) {
-      setError('Hindi makapag-logout. Pakisubukan muli.')
+      setError('Hindi makapag-logout. Try Again.')
       return
     }
 
