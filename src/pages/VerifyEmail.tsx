@@ -109,8 +109,7 @@ export default function VerifyEmail() {
           Check your email
         </h1>
         <p className="mt-1.5 text-[15px] leading-snug text-secondary">
-          Nagpadala kami ng verification link sa {email}. I-click ito para ma-activate ang account
-          mo.
+          We sent a verification link to {email}. Click it to activate your account.
         </p>
 
         <a
@@ -123,7 +122,7 @@ export default function VerifyEmail() {
         </a>
 
         <p className="mt-5 text-sm text-secondary">
-          Hindi dumating?{' '}
+          Didn't get it?{' '}
           <button
             aria-label={
               cooldown > 0
@@ -155,7 +154,7 @@ export default function VerifyEmail() {
             to="/login"
           >
             <ArrowLeft aria-hidden="true" size={14} />
-            Back to login
+            Back to log in
           </Link>
         </p>
       </div>

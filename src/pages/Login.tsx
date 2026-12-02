@@ -79,7 +79,7 @@ export default function Login() {
         <h2 className="text-[28px] leading-tight font-bold tracking-tight text-ink">
           Welcome back
         </h2>
-        <p className="mt-1.5 text-sm text-secondary">Mag-login para ma-manage ang Konekta.</p>
+        <p className="mt-1.5 text-sm text-secondary">Log in to manage Konekta.</p>
       </header>
 
       <form className="mt-6 space-y-4" onSubmit={handleSubmit} noValidate>
@@ -168,12 +168,12 @@ export default function Login() {
           disabled={isSubmitting}
           type="submit"
         >
-          {isSubmitting ? 'Naglo-login...' : 'Login'}
+          {isSubmitting ? 'Naglo-login...' : 'Log in'}
         </button>
       </form>
 
       <p className="mt-5 text-center text-xs text-muted">
-        Wala pang account?{' '}
+        Don't have an account?{' '}
         <Link className="font-semibold text-primary hover:text-primary-hover" to="/signup">
           Sign up
         </Link>
@@ -181,7 +181,7 @@ export default function Login() {
 
       <div className="mt-5 flex items-center gap-2 rounded-lg bg-primary-tint px-3 py-2.5 text-xs text-secondary">
         <ShieldCheck aria-hidden="true" className="shrink-0 text-primary" size={15} />
-        <span>Prototype: bukas ang Sign up para sa testing.</span>
+        <span>Prototype: sign up is open for testing.</span>
       </div>
     </AuthLayout>
   )

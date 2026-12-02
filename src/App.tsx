@@ -2,6 +2,7 @@ import { Navigate, Route, Routes } from 'react-router-dom'
 import type { ReactNode } from 'react'
 import { useAuth } from './context/AuthContext.tsx'
 import AuthCallback from './pages/AuthCallback.tsx'
+import AppShell from './components/AppShell.tsx'
 import ProtectedRoute from './components/ProtectedRoute.tsx'
 import Dashboard from './pages/Dashboard.tsx'
 import ForgotPassword from './pages/ForgotPassword.tsx'
@@ -41,9 +42,26 @@ export default function App() {
       <Route path="/auth/callback" element={<AuthCallback />} />
       <Route path="/reset-password" element={<ResetPassword />} />
       <Route element={<ProtectedRoute />}>
-        <Route path="/" element={<Dashboard />} />
+        <Route element={<AppShell />}>
+          <Route path="/" element={<Dashboard />} />
+          <Route path="/subscribers" element={<PlaceholderPage title="Subscribers" />} />
+          <Route path="/devices" element={<PlaceholderPage title="Devices" />} />
+          <Route path="/payments" element={<PlaceholderPage title="Payments" />} />
+          <Route path="/billing" element={<PlaceholderPage title="Billing" />} />
+          <Route path="/alerts" element={<PlaceholderPage title="Alerts" />} />
+          <Route path="/reports" element={<PlaceholderPage title="Reports" />} />
+          <Route path="/settings" element={<PlaceholderPage title="Settings" />} />
+        </Route>
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
+  )
+}
+
+function PlaceholderPage({ title }: { title: string }) {
+  return (
+    <section className="placeholder-page">
+      <h1>{title}</h1>
+    </section>
   )
 }

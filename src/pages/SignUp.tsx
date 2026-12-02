@@ -102,7 +102,7 @@ export default function SignUp() {
           Create your account
         </h2>
         <p className="mt-1.5 text-sm text-secondary">
-          Mag-sign up para makapagsimula sa Konekta.
+          Sign up to get started with Konekta.
         </p>
       </header>
 
@@ -246,7 +246,7 @@ export default function SignUp() {
       <p className="mt-5 text-center text-xs text-muted">
         Already have an account?{' '}
         <Link className="font-semibold text-primary hover:text-primary-hover" to="/login">
-          Login
+          Log in
         </Link>
       </p>
     </AuthLayout>

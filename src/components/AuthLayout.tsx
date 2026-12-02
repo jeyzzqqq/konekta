@@ -2,9 +2,9 @@ import type { ReactNode } from 'react'
 import { Check, Wifi } from 'lucide-react'
 
 const features = [
-  'Subscriber at device records',
-  'Bayad, due dates, at resibo',
-  'Alerts sa overdue at kahina-hinalang device',
+  'Subscriber and device records',
+  'Payments, due dates, and receipts',
+  'Alerts for overdue accounts and unknown devices',
 ]
 
 type AuthLayoutProps = {
@@ -26,10 +26,10 @@ export default function AuthLayout({ children, contentWidth = 'default' }: AuthL
         <div className="relative z-10 flex flex-1 items-center">
           <div className="max-w-[430px]">
             <h1 className="text-3xl leading-[1.12] font-bold tracking-tight xl:text-4xl">
-              Pamahalaan ang WiFi mo, simple lang.
+              Manage your WiFi business, simply.
             </h1>
             <p className="mt-4 text-sm text-on-primary/85">
-              Subscribers, devices, at bayad, nasa iisang lugar.
+              Subscribers, devices, and payments in one place.
             </p>
             <ul className="mt-5 space-y-2.5">
               {features.map((feature) => (

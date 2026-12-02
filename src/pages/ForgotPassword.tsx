@@ -72,7 +72,7 @@ export default function ForgotPassword() {
           Forgot password?
         </h2>
         <p className="mt-1.5 text-sm text-secondary">
-          Ilagay ang email mo at magpapadala kami ng link para mag-reset ng password.
+          Enter your email and we'll send you a link to reset your password.
         </p>
       </header>
 
@@ -127,7 +127,7 @@ export default function ForgotPassword() {
           to="/login"
         >
           <ArrowLeft aria-hidden="true" size={14} />
-          Back to login
+          Back to log in
         </Link>
       </p>
     </AuthLayout>

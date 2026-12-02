@@ -98,7 +98,7 @@ export default function ResetPassword() {
           Set a new password
         </h2>
         <p className="mt-1.5 text-sm text-secondary">
-          Pumili ng bagong password na hindi mo pa nagamit.
+          Choose a new password you haven't used before.
         </p>
       </header>
 
@@ -141,7 +141,7 @@ export default function ResetPassword() {
               to="/login"
             >
               <ArrowLeft aria-hidden="true" size={14} />
-              Back to login
+              Back to log in
             </Link>
           </p>
         </div>
@@ -234,7 +234,7 @@ export default function ResetPassword() {
               to="/login"
             >
               <ArrowLeft aria-hidden="true" size={14} />
-              Back to login
+              Back to log in
             </Link>
           </p>
         </>
