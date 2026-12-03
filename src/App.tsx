@@ -5,11 +5,14 @@ import AuthCallback from './pages/AuthCallback.tsx'
 import AppShell from './components/AppShell.tsx'
 import ProtectedRoute from './components/ProtectedRoute.tsx'
 import Dashboard from './pages/Dashboard.tsx'
+import Devices from './pages/Devices.tsx'
+import DeviceForm from './pages/DeviceForm.tsx'
 import ForgotPassword from './pages/ForgotPassword.tsx'
 import Login from './pages/Login.tsx'
 import ResetPassword from './pages/ResetPassword.tsx'
 import SignUp from './pages/SignUp.tsx'
 import Subscribers from './pages/Subscribers.tsx'
+import SubscriberDetails from './pages/SubscriberDetails.tsx'
 import VerifyEmail from './pages/VerifyEmail.tsx'
 
 type PublicAuthPageProps = {
@@ -45,8 +48,11 @@ export default function App() {
       <Route element={<ProtectedRoute />}>
         <Route element={<AppShell />}>
           <Route path="/" element={<Dashboard />} />
+          <Route path="/subscribers/:id" element={<SubscriberDetails />} />
           <Route path="/subscribers" element={<Subscribers />} />
-          <Route path="/devices" element={<PlaceholderPage title="Devices" />} />
+          <Route path="/devices" element={<Devices />} />
+          <Route path="/devices/new" element={<DeviceForm />} />
+          <Route path="/devices/:id/edit" element={<DeviceForm />} />
           <Route path="/payments" element={<PlaceholderPage title="Payments" />} />
           <Route path="/billing" element={<PlaceholderPage title="Billing" />} />
           <Route path="/alerts" element={<PlaceholderPage title="Alerts" />} />

@@ -1,4 +1,4 @@
-import { CreditCard, MoreHorizontal, Pencil, Power, Trash2 } from 'lucide-react'
+import { CreditCard, Eye, MoreHorizontal, Pencil, Power, Trash2 } from 'lucide-react'
 import { getDueDay, getSubscriberPaymentStatus } from '../../lib/billing.ts'
 import type { Payment, Subscriber } from '../../types/database.ts'
 
@@ -6,6 +6,8 @@ type SubscribersTableProps = {
   subscribers: Subscriber[]
   payments: Payment[]
   now: Date
+  loading: boolean
+  onViewDetails: (subscriber: Subscriber) => void
   onEdit: (subscriber: Subscriber) => void
   onRecordPayment: (subscriber: Subscriber) => void
   onToggleStatus: (subscriber: Subscriber) => void
@@ -58,20 +60,13 @@ export default function SubscribersTable({
   subscribers,
   payments,
   now,
+  loading,
+  onViewDetails,
   onEdit,
   onRecordPayment,
   onToggleStatus,
   onDelete,
 }: SubscribersTableProps) {
-  if (!subscribers.length) {
-    return (
-      <div className="subscribers-empty">
-        <strong>No subscribers found</strong>
-        <p>Try adjusting your search or filters.</p>
-      </div>
-    )
-  }
-
   return (
     <div className="subscribers-table-scroll">
       <table className="subscribers-table">
@@ -88,7 +83,27 @@ export default function SubscribersTable({
           </tr>
         </thead>
         <tbody>
-          {subscribers.map((subscriber) => {
+          {loading
+            ? Array.from({ length: 8 }, (_, index) => (
+              <tr aria-hidden="true" className="border-t border-line" key={`skeleton-${index}`}>
+                <td className="h-[42px] px-2.5 first:pl-3">
+                  <span className="inline-flex items-center gap-2">
+                    <span className="size-6 animate-pulse rounded-full bg-line" />
+                    <span className="flex flex-col gap-1">
+                      <span className="h-1.5 w-[70px] animate-pulse rounded-full bg-line" />
+                      <span className="h-1.5 w-[48px] animate-pulse rounded-full bg-line" />
+                    </span>
+                  </span>
+                </td>
+                {['w-8', 'w-12', 'w-7', 'w-10', 'w-10', 'w-10', 'w-4'].map((width, cell) => (
+                  <td className="h-[42px] px-2.5" key={cell}>
+                    <span className={`block h-1.5 ${width} animate-pulse rounded-full bg-line`} />
+                  </td>
+                ))}
+              </tr>
+            ))
+            : subscribers.length
+              ? subscribers.map((subscriber) => {
             const paymentStatus = getSubscriberPaymentStatus(subscriber, payments, now)
             const plan = subscriber.plan_speed_mbps === null ? '—' : `${subscriber.plan_speed_mbps} Mbps`
             return (
@@ -96,12 +111,12 @@ export default function SubscribersTable({
                 key={subscriber.id}
                 onClick={(event) => {
                   if (event.target instanceof Element && event.target.closest('button, a, summary, details')) return
-                  onEdit(subscriber)
+                  onViewDetails(subscriber)
                 }}
                 onKeyDown={(event) => {
                   if ((event.key === 'Enter' || event.key === ' ') && event.target === event.currentTarget) {
                     event.preventDefault()
-                    onEdit(subscriber)
+                    onViewDetails(subscriber)
                   }
                 }}
                 tabIndex={0}
@@ -137,6 +152,15 @@ export default function SubscribersTable({
                       <MoreHorizontal aria-hidden="true" size={17} />
                     </summary>
                     <div className="subscriber-row-menu">
+                      <button
+                        onClick={(event) => {
+                          event.currentTarget.closest('details')?.removeAttribute('open')
+                          onViewDetails(subscriber)
+                        }}
+                        type="button"
+                      >
+                        <Eye aria-hidden="true" size={14} /> View details
+                      </button>
                       <button
                         onClick={(event) => {
                           event.currentTarget.closest('details')?.removeAttribute('open')
@@ -180,7 +204,15 @@ export default function SubscribersTable({
                 </td>
               </tr>
             )
-          })}
+              })
+              : (
+                <tr>
+                  <td className="h-36 px-4 text-center text-[10px] text-muted" colSpan={8}>
+                    <strong className="font-semibold text-ink">No subscribers found</strong>
+                    <p className="mt-1">Try adjusting your search or filters.</p>
+                  </td>
+                </tr>
+              )}
         </tbody>
       </table>
     </div>

@@ -34,6 +34,8 @@ export type Device = {
   created_at: string
 }
 
+export type PaymentMethod = 'cash' | 'gcash' | 'maya' | 'bank' | 'other'
+
 export type Payment = {
   id: string
   user_id: string
@@ -41,7 +43,8 @@ export type Payment = {
   amount: number
   paid_on: string
   period_month: string
-  method: 'cash' | 'gcash' | 'other'
+  method: PaymentMethod | null
+  reference_no: string | null
   notes: string | null
   created_at: string
 }

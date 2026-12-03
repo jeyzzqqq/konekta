@@ -1,16 +1,21 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { ChangeEvent } from 'react'
-import { ChevronLeft, ChevronRight, Download, Plus, Search, X } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Download, Plus, Search } from 'lucide-react'
 import type { PostgrestError } from '@supabase/supabase-js'
+import { useLocation, useNavigate } from 'react-router-dom'
 import RecordPaymentDialog from '../components/RecordPaymentDialog.tsx'
 import type { RecordPaymentValues } from '../components/RecordPaymentDialog.tsx'
+import Toast from '../components/Toast.tsx'
 import SubscriberFormDialog from '../components/subscribers/SubscriberFormDialog.tsx'
 import type { SubscriberFormValues } from '../components/subscribers/SubscriberFormDialog.tsx'
+import SubscriberDeleteDialog from '../components/subscribers/SubscriberDeleteDialog.tsx'
+import { SubscribersEmptyState, SubscribersLoadError } from '../components/subscribers/SubscriberListStates.tsx'
 import SubscribersTable from '../components/subscribers/SubscribersTable.tsx'
 import '../components/subscribers/subscribers.css'
 import { useAuth } from '../context/AuthContext.tsx'
 import { getDueDay, getSubscriberPaymentStatus } from '../lib/billing.ts'
 import { supabase } from '../lib/supabase.ts'
+import { deleteSubscriberRecords } from '../lib/subscriberRecords.ts'
 import type { Payment, Subscriber } from '../types/database.ts'
 
 type StatusFilter = 'all' | Subscriber['status']
@@ -19,7 +24,7 @@ type SortOption = 'name-asc' | 'name-desc' | 'rate-desc' | 'due-day' | 'paid-new
 
 const pageSize = 8
 const subscriberFields = 'id,user_id,name,contact,address,monthly_fee,start_date,status,notes,plan_speed_mbps,due_day,created_at'
-const paymentFields = 'id,user_id,subscriber_id,amount,paid_on,period_month,method,notes,created_at'
+const paymentFields = 'id,user_id,subscriber_id,amount,paid_on,period_month,method,reference_no,notes,created_at'
 
 function dateInputValue(date: Date): string {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
@@ -39,10 +44,13 @@ function getLatestPaidOn(subscriberId: string, payments: Payment[]): string {
 
 export default function Subscribers() {
   const { user } = useAuth()
+  const location = useLocation()
+  const navigate = useNavigate()
   const userId = user?.id ?? ''
   const [subscribers, setSubscribers] = useState<Subscriber[]>([])
   const [payments, setPayments] = useState<Payment[]>([])
   const [loading, setLoading] = useState(true)
+  const [loadError, setLoadError] = useState(false)
   const [error, setError] = useState('')
   const [search, setSearch] = useState('')
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all')
@@ -51,10 +59,17 @@ export default function Subscribers() {
   const [page, setPage] = useState(1)
   const [formSubscriber, setFormSubscriber] = useState<Subscriber | null | undefined>(undefined)
   const [paymentSubscriber, setPaymentSubscriber] = useState<Subscriber | null | undefined>(undefined)
-  const [deleteSubscriber, setDeleteSubscriber] = useState<Subscriber | null>(null)
-  const [deleteError, setDeleteError] = useState('')
-  const [deleting, setDeleting] = useState(false)
+  const [deleteTarget, setDeleteTarget] = useState<Subscriber | null>(null)
+  const [retryNumber, setRetryNumber] = useState(0)
   const [now] = useState(() => new Date())
+  const [toast, setToast] = useState<{ message: string; variant: 'success' | 'error' } | null>(() => {
+    const state: unknown = location.state
+    if (typeof state === 'object' && state !== null && 'toastMessage' in state &&
+      typeof state.toastMessage === 'string') {
+      return { message: state.toastMessage, variant: 'success' }
+    }
+    return null
+  })
 
   const loadData = useCallback(async () => {
     if (!userId) {
@@ -83,9 +98,11 @@ export default function Subscribers() {
         setSubscribers(result.subscribers)
         setPayments(result.payments)
         setError(result.error)
+        setLoadError(Boolean(result.error))
       } catch (loadError: unknown) {
         if (!active) return
         setError(loadError instanceof Error ? loadError.message : 'Unable to load subscribers.')
+        setLoadError(true)
       } finally {
         if (active) setLoading(false)
       }
@@ -93,7 +110,17 @@ export default function Subscribers() {
     return () => {
       active = false
     }
-  }, [loadData])
+  }, [loadData, retryNumber])
+
+  useEffect(() => {
+    if (!toast) return
+    const timeoutId = window.setTimeout(() => setToast(null), 5000)
+    return () => window.clearTimeout(timeoutId)
+  }, [toast])
+
+  useEffect(() => {
+    if (location.state) navigate(location.pathname, { replace: true, state: null })
+  }, [location.pathname, location.state, navigate])
 
   const paymentStatusById = useMemo(
     () => new Map(subscribers.map((subscriber) => [
@@ -216,6 +243,7 @@ export default function Subscribers() {
       paid_on: values.paid_on,
       period_month: values.period_month,
       method: values.method,
+      reference_no: values.reference_no || null,
       notes: values.notes || null,
     })
     if (saveError) return saveError.message
@@ -225,6 +253,7 @@ export default function Subscribers() {
       setSubscribers(result.subscribers)
       setPayments(result.payments)
       setError(result.error)
+      setLoadError(Boolean(result.error))
     } catch (loadError: unknown) {
       setError(loadError instanceof Error
         ? `Payment recorded, but the list could not be refreshed: ${loadError.message}`
@@ -252,50 +281,22 @@ export default function Subscribers() {
     ))
   }
 
-  async function confirmDeleteSubscriber() {
-    if (!deleteSubscriber || !userId) return
-    setDeleteError('')
-    setDeleting(true)
-    try {
-      const { error: detachError } = await supabase
-        .from('devices')
-        .update({ subscriber_id: null })
-        .eq('subscriber_id', deleteSubscriber.id)
-        .eq('user_id', userId)
-      if (detachError) {
-        setDeleteError(`Could not unassign this subscriber's devices: ${detachError.message}`)
-        return
-      }
+  async function performDelete(): Promise<string | null> {
+    if (!deleteTarget || !userId) return 'Subscriber could not be found.'
+    const result = await deleteSubscriberRecords(deleteTarget.id, userId)
+    if (result) return result
+    setSubscribers((current) => current.filter((subscriber) => subscriber.id !== deleteTarget.id))
+    setPayments((current) => current.filter((payment) => payment.subscriber_id !== deleteTarget.id))
+    setDeleteTarget(null)
+    setError('')
+    return null
+  }
 
-      const { error: paymentsError } = await supabase
-        .from('payments')
-        .delete()
-        .eq('subscriber_id', deleteSubscriber.id)
-        .eq('user_id', userId)
-      if (paymentsError) {
-        setDeleteError(`Devices were unassigned, but payment records could not be deleted: ${paymentsError.message}`)
-        return
-      }
-
-      const { error: subscriberError } = await supabase
-        .from('subscribers')
-        .delete()
-        .eq('id', deleteSubscriber.id)
-        .eq('user_id', userId)
-      if (subscriberError) {
-        setDeleteError(`Devices were unassigned and payments deleted, but the subscriber could not be deleted: ${subscriberError.message}`)
-        return
-      }
-
-      setSubscribers((current) => current.filter((subscriber) => subscriber.id !== deleteSubscriber.id))
-      setPayments((current) => current.filter((payment) => payment.subscriber_id !== deleteSubscriber.id))
-      setDeleteSubscriber(null)
-      setError('')
-    } catch (deleteError: unknown) {
-      setDeleteError(deleteError instanceof Error ? deleteError.message : 'Unable to delete subscriber.')
-    } finally {
-      setDeleting(false)
-    }
+  function retryLoad() {
+    setLoading(true)
+    setLoadError(false)
+    setError('')
+    setRetryNumber((current) => current + 1)
   }
 
   return (
@@ -303,7 +304,7 @@ export default function Subscribers() {
       <div className="page-heading subscribers-heading">
         <div>
           <h1>Subscribers</h1>
-          <p>{total} total · {active} active · {suspended} suspended</p>
+          <p>{loading ? 'Loading…' : loadError ? '—' : total === 0 ? '0 total' : `${total} total · ${active} active · ${suspended} suspended`}</p>
         </div>
         <div className="subscribers-heading-actions">
           <button className="subscriber-secondary-button" onClick={exportSubscribers} type="button">
@@ -317,7 +318,7 @@ export default function Subscribers() {
         </div>
       </div>
 
-      {error && <div className="data-error" role="alert">{error}</div>}
+      {error && !loadError && <div className="data-error" role="alert">{error}</div>}
 
       <section aria-label="Subscriber list" className="subscribers-card">
         <div className="subscribers-toolbar">
@@ -378,15 +379,28 @@ export default function Subscribers() {
         </div>
 
         {loading ? (
-          <p className="subscribers-loading">Loading subscribers…</p>
+          <SubscribersTable
+            loading
+            now={now}
+            onViewDetails={(subscriber) => navigate(`/subscribers/${subscriber.id}`)}
+            onEdit={(subscriber) => setFormSubscriber(subscriber)}
+            onDelete={(subscriber) => setDeleteTarget(subscriber)}
+            onRecordPayment={(subscriber) => setPaymentSubscriber(subscriber)}
+            onToggleStatus={(subscriber) => void toggleSubscriberStatus(subscriber)}
+            payments={payments}
+            subscribers={[]}
+          />
+        ) : loadError ? (
+          <SubscribersLoadError onRetry={retryLoad} />
+        ) : total === 0 ? (
+          <SubscribersEmptyState onAdd={() => setFormSubscriber(null)} />
         ) : (
           <SubscribersTable
+            loading={false}
             now={now}
+            onViewDetails={(subscriber) => navigate(`/subscribers/${subscriber.id}`)}
             onEdit={(subscriber) => setFormSubscriber(subscriber)}
-            onDelete={(subscriber) => {
-              setDeleteError('')
-              setDeleteSubscriber(subscriber)
-            }}
+            onDelete={(subscriber) => setDeleteTarget(subscriber)}
             onRecordPayment={(subscriber) => setPaymentSubscriber(subscriber)}
             onToggleStatus={(subscriber) => void toggleSubscriberStatus(subscriber)}
             payments={payments}
@@ -394,7 +408,7 @@ export default function Subscribers() {
           />
         )}
 
-        <footer className="subscribers-footer">
+        {!loading && !loadError && total > 0 && <footer className="subscribers-footer">
           <span>Showing {firstItem}–{lastItem} of {filteredSubscribers.length}</span>
           <nav aria-label="Subscriber list pages" className="subscriber-pagination">
             <button
@@ -425,7 +439,7 @@ export default function Subscribers() {
               <ChevronRight aria-hidden="true" size={15} />
             </button>
           </nav>
-        </footer>
+        </footer>}
       </section>
 
       {formSubscriber !== undefined && (
@@ -443,52 +457,16 @@ export default function Subscribers() {
           subscribers={subscribers}
         />
       )}
-      {deleteSubscriber && (
-        <div className="subscriber-modal-backdrop">
-          <section
-            aria-labelledby="delete-subscriber-dialog-title"
-            aria-modal="true"
-            className="subscriber-dialog subscriber-delete-dialog"
-            role="alertdialog"
-          >
-            <header className="subscriber-dialog-header">
-              <div>
-                <h2 id="delete-subscriber-dialog-title">Delete {deleteSubscriber.name}?</h2>
-                <p>This action cannot be undone.</p>
-              </div>
-              <button
-                aria-label="Close dialog"
-                className="subscriber-icon-button"
-                disabled={deleting}
-                onClick={() => setDeleteSubscriber(null)}
-                type="button"
-              >
-                <X aria-hidden="true" size={18} />
-              </button>
-            </header>
-            <p className="subscriber-delete-warning">
-              This will also delete this subscriber’s payment records and unassign their devices.
-            </p>
-            {deleteError && <p className="subscriber-form-error" role="alert">{deleteError}</p>}
-            <footer className="subscriber-dialog-actions">
-              <button
-                className="subscriber-secondary-button"
-                disabled={deleting}
-                onClick={() => setDeleteSubscriber(null)}
-                type="button"
-              >
-                Cancel
-              </button>
-              <button
-                className="subscriber-danger-button"
-                disabled={deleting}
-                onClick={() => void confirmDeleteSubscriber()}
-                type="button"
-              >
-                {deleting ? 'Deleting…' : 'Delete subscriber'}
-              </button>
-            </footer>
-          </section>
+      {deleteTarget && (
+        <SubscriberDeleteDialog
+          onClose={() => setDeleteTarget(null)}
+          onDelete={performDelete}
+          subscriber={deleteTarget}
+        />
+      )}
+      {toast && (
+        <div className="fixed bottom-5 right-5 z-40 w-[min(360px,calc(100vw-2.5rem))]">
+          <Toast message={toast.message} variant={toast.variant} />
         </div>
       )}
     </div>

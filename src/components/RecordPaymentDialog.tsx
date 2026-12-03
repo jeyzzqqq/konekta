@@ -2,14 +2,15 @@ import { useState } from 'react'
 import type { FormEvent } from 'react'
 import { X } from 'lucide-react'
 import './subscribers/subscribers.css'
-import type { Subscriber } from '../types/database.ts'
+import type { PaymentMethod, Subscriber } from '../types/database.ts'
 
 export type RecordPaymentValues = {
   subscriber_id: string
   amount: number
   paid_on: string
   period_month: string
-  method: 'cash' | 'gcash' | 'other'
+  method: PaymentMethod
+  reference_no: string
   notes: string
 }
 
@@ -46,7 +47,8 @@ export default function RecordPaymentDialog({
         amount: Number(formData.get('amount')),
         paid_on: String(formData.get('paid_on')),
         period_month: `${String(formData.get('period_month'))}-01`,
-        method: String(formData.get('method')) as RecordPaymentValues['method'],
+        method: String(formData.get('method')) as PaymentMethod,
+        reference_no: String(formData.get('reference_no')).trim(),
         notes: String(formData.get('notes')).trim(),
       })
       if (result) setError(result)
@@ -101,18 +103,24 @@ export default function RecordPaymentDialog({
               <input name="paid_on" required type="date" defaultValue={dateInputValue(today)} />
             </label>
           </div>
+          <label>
+            Month covered
+            <input name="period_month" required type="month" defaultValue={dateInputValue(today).slice(0, 7)} />
+          </label>
           <div className="subscriber-form-row">
-            <label>
-              Month covered
-              <input name="period_month" required type="month" defaultValue={dateInputValue(today).slice(0, 7)} />
-            </label>
             <label>
               Method
               <select name="method" defaultValue="cash">
                 <option value="cash">Cash</option>
                 <option value="gcash">GCash</option>
+                <option value="maya">Maya</option>
+                <option value="bank">Bank transfer</option>
                 <option value="other">Other</option>
               </select>
+            </label>
+            <label>
+              Reference no. (optional)
+              <input maxLength={120} name="reference_no" />
             </label>
           </div>
           <label>

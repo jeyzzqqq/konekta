@@ -17,6 +17,7 @@ import RecordPaymentDialog from '../components/RecordPaymentDialog.tsx'
 import type { RecordPaymentValues } from '../components/RecordPaymentDialog.tsx'
 import { useDashboardData } from '../hooks/useDashboardData.ts'
 import { getBalance, getDueDay, hasPaymentForMonth, isDueSoon, isOverdue } from '../lib/billing.ts'
+import { formatPaymentMethod } from '../lib/billing.ts'
 import { supabase } from '../lib/supabase.ts'
 import type { Device, Payment, Subscriber } from '../types/database.ts'
 
@@ -209,6 +210,7 @@ export default function Dashboard() {
       paid_on: values.paid_on,
       period_month: values.period_month,
       method: values.method,
+      reference_no: values.reference_no || null,
       notes: values.notes || null,
     })
     if (saveError) return saveError.message
@@ -431,7 +433,7 @@ export default function Dashboard() {
                       <td><PersonCell name={name} /></td>
                       <td className="strong-cell">{money.format(payment.amount)}</td>
                       <td>{period.toLocaleDateString('en-PH', { month: 'long' })}</td>
-                      <td><span className={`method-chip ${payment.method === 'gcash' ? 'method-gcash' : ''}`}>{payment.method === 'gcash' ? 'GCash' : payment.method === 'cash' ? 'Cash' : 'Other'}</span></td>
+                      <td><span className={`method-chip ${payment.method === 'gcash' || payment.method === 'maya' ? 'method-gcash' : ''}`}>{formatPaymentMethod(payment.method)}</span></td>
                       <td>{dateFromString(payment.paid_on)?.toLocaleDateString('en-PH', { month: 'short', day: 'numeric', year: 'numeric' }) ?? '—'}</td>
                     </tr>
                   )

@@ -31,6 +31,29 @@ export function getBalance(subscriber: Subscriber, payments: Payment[], month: s
   return subscriber.monthly_fee - paid
 }
 
+export function getUnpaidMonthsCount(subscriber: Subscriber, payments: Payment[], now: Date): number {
+  const start = new Date(`${subscriber.start_date.slice(0, 10)}T00:00:00`)
+  if (Number.isNaN(start.getTime())) return 0
+
+  const month = new Date(start.getFullYear(), start.getMonth(), 1)
+  const currentMonth = new Date(now.getFullYear(), now.getMonth(), 1)
+  let count = 0
+  while (month <= currentMonth) {
+    const key = `${month.getFullYear()}-${String(month.getMonth() + 1).padStart(2, '0')}`
+    if (getBalance(subscriber, payments, key) > 0) count += 1
+    month.setMonth(month.getMonth() + 1)
+  }
+  return count
+}
+
+export function formatPaymentMethod(method: Payment['method']): string {
+  if (method === 'gcash') return 'GCash'
+  if (method === 'maya') return 'Maya'
+  if (method === 'bank') return 'Bank transfer'
+  if (method === 'cash') return 'Cash'
+  return method === 'other' ? 'Other' : '—'
+}
+
 export function isOverdue(subscriber: Subscriber, balance: number, month: string, now: Date): boolean {
   if (balance <= 0) return false
   const due = getDueDate(subscriber, month)

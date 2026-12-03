@@ -28,7 +28,7 @@ async function fetchDashboardData(userId: string): Promise<{ data: DashboardData
       .eq('user_id', userId),
     supabase
       .from('payments')
-      .select('id,user_id,subscriber_id,amount,paid_on,period_month,method,notes,created_at')
+      .select('id,user_id,subscriber_id,amount,paid_on,period_month,method,reference_no,notes,created_at')
       .eq('user_id', userId),
   ])
   const results = [subscribers, devices, payments] as const
