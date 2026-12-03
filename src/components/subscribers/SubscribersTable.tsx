@@ -1,4 +1,4 @@
-import { MoreHorizontal } from 'lucide-react'
+import { CreditCard, MoreHorizontal, Pencil, Power, Trash2 } from 'lucide-react'
 import { getDueDay, getSubscriberPaymentStatus } from '../../lib/billing.ts'
 import type { Payment, Subscriber } from '../../types/database.ts'
 
@@ -7,6 +7,9 @@ type SubscribersTableProps = {
   payments: Payment[]
   now: Date
   onEdit: (subscriber: Subscriber) => void
+  onRecordPayment: (subscriber: Subscriber) => void
+  onToggleStatus: (subscriber: Subscriber) => void
+  onDelete: (subscriber: Subscriber) => void
 }
 
 const money = new Intl.NumberFormat('en-PH', {
@@ -56,6 +59,9 @@ export default function SubscribersTable({
   payments,
   now,
   onEdit,
+  onRecordPayment,
+  onToggleStatus,
+  onDelete,
 }: SubscribersTableProps) {
   if (!subscribers.length) {
     return (
@@ -84,11 +90,22 @@ export default function SubscribersTable({
         <tbody>
           {subscribers.map((subscriber) => {
             const paymentStatus = getSubscriberPaymentStatus(subscriber, payments, now)
-            const plan = subscriber.plan ?? (
-              subscriber.plan_speed_mbps === null ? '—' : `${subscriber.plan_speed_mbps} Mbps`
-            )
+            const plan = subscriber.plan_speed_mbps === null ? '—' : `${subscriber.plan_speed_mbps} Mbps`
             return (
-              <tr key={subscriber.id}>
+              <tr
+                key={subscriber.id}
+                onClick={(event) => {
+                  if (event.target instanceof Element && event.target.closest('button, a, summary, details')) return
+                  onEdit(subscriber)
+                }}
+                onKeyDown={(event) => {
+                  if ((event.key === 'Enter' || event.key === ' ') && event.target === event.currentTarget) {
+                    event.preventDefault()
+                    onEdit(subscriber)
+                  }
+                }}
+                tabIndex={0}
+              >
                 <td>
                   <span className="subscriber-person">
                     <span aria-hidden="true" className="subscriber-avatar">{initials(subscriber.name)}</span>
@@ -116,11 +133,48 @@ export default function SubscribersTable({
                 </td>
                 <td>
                   <details className="subscriber-row-actions">
-                    <summary aria-label={`Actions for ${subscriber.name}`}>
+                    <summary aria-label={`Actions for ${subscriber.name}`} onClick={(event) => event.stopPropagation()}>
                       <MoreHorizontal aria-hidden="true" size={17} />
                     </summary>
                     <div className="subscriber-row-menu">
-                      <button onClick={() => onEdit(subscriber)} type="button">Edit details</button>
+                      <button
+                        onClick={(event) => {
+                          event.currentTarget.closest('details')?.removeAttribute('open')
+                          onEdit(subscriber)
+                        }}
+                        type="button"
+                      >
+                        <Pencil aria-hidden="true" size={14} /> Edit
+                      </button>
+                      <button
+                        onClick={(event) => {
+                          event.currentTarget.closest('details')?.removeAttribute('open')
+                          onRecordPayment(subscriber)
+                        }}
+                        type="button"
+                      >
+                        <CreditCard aria-hidden="true" size={14} /> Record payment
+                      </button>
+                      <button
+                        onClick={(event) => {
+                          event.currentTarget.closest('details')?.removeAttribute('open')
+                          onToggleStatus(subscriber)
+                        }}
+                        type="button"
+                      >
+                        <Power aria-hidden="true" size={14} />
+                        {subscriber.status === 'active' ? 'Suspend' : 'Reactivate'}
+                      </button>
+                      <button
+                        className="subscriber-row-delete"
+                        onClick={(event) => {
+                          event.currentTarget.closest('details')?.removeAttribute('open')
+                          onDelete(subscriber)
+                        }}
+                        type="button"
+                      >
+                        <Trash2 aria-hidden="true" size={14} /> Delete
+                      </button>
                     </div>
                   </details>
                 </td>

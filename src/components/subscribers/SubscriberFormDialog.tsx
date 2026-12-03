@@ -6,7 +6,7 @@ import type { Subscriber } from '../../types/database.ts'
 export type SubscriberFormValues = {
   name: string
   contact: string
-  plan: string
+  plan_speed_mbps: number | null
   monthly_fee: number
   due_day: number
   status: Subscriber['status']
@@ -36,7 +36,9 @@ export default function SubscriberFormDialog({
       const result = await onSave({
         name: String(formData.get('name')).trim(),
         contact: String(formData.get('contact')).trim(),
-        plan: String(formData.get('plan')).trim(),
+        plan_speed_mbps: String(formData.get('plan_speed_mbps')).trim()
+          ? Number(formData.get('plan_speed_mbps'))
+          : null,
         monthly_fee: Number(formData.get('monthly_fee')),
         due_day: Number(formData.get('due_day')),
         status: String(formData.get('status')) as Subscriber['status'],
@@ -79,8 +81,15 @@ export default function SubscriberFormDialog({
           </label>
           <div className="subscriber-form-row">
             <label>
-              Plan
-              <input maxLength={80} name="plan" placeholder="e.g. 20 Mbps" defaultValue={subscriber?.plan ?? ''} />
+              Plan speed (Mbps)
+              <input
+                min="0"
+                name="plan_speed_mbps"
+                placeholder="e.g. 20"
+                step="1"
+                type="number"
+                defaultValue={subscriber?.plan_speed_mbps ?? ''}
+              />
             </label>
             <label>
               Monthly rate (₱)

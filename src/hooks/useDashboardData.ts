@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import type { PostgrestError } from '@supabase/supabase-js'
 import { useAuth } from '../context/AuthContext.tsx'
 import { supabase } from '../lib/supabase.ts'
@@ -16,6 +16,35 @@ function isMissingTable(error: PostgrestError): boolean {
   return error.code === '42P01' || error.code === 'PGRST205'
 }
 
+async function fetchDashboardData(userId: string): Promise<{ data: DashboardData; error: string }> {
+  const [subscribers, devices, payments] = await Promise.all([
+    supabase
+      .from('subscribers')
+      .select('id,user_id,name,contact,address,monthly_fee,start_date,status,notes,plan_speed_mbps,due_day,created_at')
+      .eq('user_id', userId),
+    supabase
+      .from('devices')
+      .select('id,user_id,subscriber_id,owner_type,device_name,mac_address,ip_address,device_type,notes,first_seen,created_at')
+      .eq('user_id', userId),
+    supabase
+      .from('payments')
+      .select('id,user_id,subscriber_id,amount,paid_on,period_month,method,notes,created_at')
+      .eq('user_id', userId),
+  ])
+  const results = [subscribers, devices, payments] as const
+  const failures = results
+    .map((result) => result.error)
+    .filter((result): result is PostgrestError => result !== null && !isMissingTable(result))
+  return {
+    data: {
+      subscribers: subscribers.data ?? [],
+      devices: devices.data ?? [],
+      payments: payments.data ?? [],
+    },
+    error: failures.map((failure) => failure.message).join(' · '),
+  }
+}
+
 export function useDashboardData() {
   const { user } = useAuth()
   const userId = user?.id ?? ''
@@ -23,36 +52,24 @@ export function useDashboardData() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
 
+  const refresh = useCallback(async () => {
+    try {
+      const result = await fetchDashboardData(userId)
+      setError(result.error)
+      setData(result.data)
+    } catch (loadError: unknown) {
+      setError(loadError instanceof Error ? loadError.message : 'Unable to load dashboard data.')
+    }
+  }, [userId])
+
   useEffect(() => {
     let active = true
 
     async function load() {
-      const [subscribers, devices, payments] = await Promise.all([
-        supabase
-          .from('subscribers')
-          .select('id,user_id,name,contact,address,monthly_fee,start_date,status,notes,plan,plan_speed_mbps,due_day,created_at')
-          .eq('user_id', userId),
-        supabase
-          .from('devices')
-          .select('id,user_id,subscriber_id,owner_type,device_name,mac_address,ip_address,device_type,notes,first_seen,created_at')
-          .eq('user_id', userId),
-        supabase
-          .from('payments')
-          .select('id,user_id,subscriber_id,amount,paid_on,period_month,method,notes,created_at')
-          .eq('user_id', userId),
-      ])
+      const result = await fetchDashboardData(userId)
       if (!active) return
-
-      const results = [subscribers, devices, payments] as const
-      const failures = results
-        .map((result) => result.error)
-        .filter((result): result is PostgrestError => result !== null && !isMissingTable(result))
-      setError(failures.map((failure) => failure.message).join(' · '))
-      setData({
-        subscribers: subscribers.data ?? [],
-        devices: devices.data ?? [],
-        payments: payments.data ?? [],
-      })
+      setError(result.error)
+      setData(result.data)
       setLoading(false)
     }
 
@@ -67,5 +84,5 @@ export function useDashboardData() {
     }
   }, [userId])
 
-  return { data, loading, error }
+  return { data, loading, error, refresh }
 }

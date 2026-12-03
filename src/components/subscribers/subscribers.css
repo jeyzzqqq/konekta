@@ -175,6 +175,16 @@
   border-top: 1px solid var(--line);
 }
 
+.subscribers-table tbody tr {
+  cursor: pointer;
+}
+
+.subscribers-table tbody tr:hover,
+.subscribers-table tbody tr:focus-visible {
+  outline: 0;
+  background: var(--page);
+}
+
 .subscribers-table td {
   height: 42px;
   white-space: nowrap;
@@ -308,6 +318,9 @@
 }
 
 .subscriber-row-menu button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   width: 100%;
   border: 0;
   border-radius: 5px;
@@ -321,6 +334,14 @@
 
 .subscriber-row-menu button:hover {
   background: var(--page);
+}
+
+.subscriber-row-menu .subscriber-row-delete {
+  color: var(--danger);
+}
+
+.subscriber-row-menu .subscriber-row-delete:hover {
+  background: var(--danger-bg);
 }
 
 .subscribers-empty,
@@ -501,6 +522,44 @@
   justify-content: flex-end;
   gap: 8px;
   margin-top: 5px;
+}
+
+.subscriber-dialog-actions button:disabled,
+.subscriber-icon-button:disabled {
+  cursor: wait;
+  opacity: 0.6;
+}
+
+.subscriber-delete-warning {
+  margin: 0 0 17px;
+  color: var(--secondary);
+  font-size: 11px;
+  line-height: 1.6;
+}
+
+.subscriber-danger-button {
+  display: inline-flex;
+  min-height: 34px;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--danger);
+  border-radius: 7px;
+  background: var(--danger);
+  padding: 0 11px;
+  color: var(--on-primary);
+  cursor: pointer;
+  font-size: 11px;
+  font-weight: 550;
+  white-space: nowrap;
+}
+
+.subscriber-danger-button:hover:not(:disabled) {
+  filter: brightness(0.92);
+}
+
+.subscriber-danger-button:disabled {
+  cursor: wait;
+  opacity: 0.7;
 }
 
 @media (max-width: 800px) {

@@ -13,8 +13,11 @@ import {
   X,
 } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
+import RecordPaymentDialog from '../components/RecordPaymentDialog.tsx'
+import type { RecordPaymentValues } from '../components/RecordPaymentDialog.tsx'
 import { useDashboardData } from '../hooks/useDashboardData.ts'
 import { getBalance, getDueDay, hasPaymentForMonth, isDueSoon, isOverdue } from '../lib/billing.ts'
+import { supabase } from '../lib/supabase.ts'
 import type { Device, Payment, Subscriber } from '../types/database.ts'
 
 const money = new Intl.NumberFormat('en-PH', {
@@ -143,10 +146,11 @@ function buildAlerts(data: { subscribers: Subscriber[]; devices: Device[]; payme
 
 export default function Dashboard() {
   const navigate = useNavigate()
-  const { data, loading, error } = useDashboardData()
+  const { data, loading, error, refresh } = useDashboardData()
   const [showGettingStarted, setShowGettingStarted] = useState(
     () => sessionStorage.getItem('konekta-getting-started-dismissed') !== 'true',
   )
+  const [paymentSubscriber, setPaymentSubscriber] = useState<Subscriber | null | undefined>(undefined)
   const [selectedMonth, setSelectedMonth] = useState(() => monthKey(new Date()))
   const now = new Date()
   const currentMonth = selectedMonth
@@ -197,6 +201,20 @@ export default function Dashboard() {
   const incomeChange = previousMonthIncome
     ? Math.round(((incomeThisMonth - previousMonthIncome) / previousMonthIncome) * 100)
     : null
+
+  async function savePayment(values: RecordPaymentValues): Promise<string | null> {
+    const { error: saveError } = await supabase.from('payments').insert({
+      subscriber_id: values.subscriber_id,
+      amount: values.amount,
+      paid_on: values.paid_on,
+      period_month: values.period_month,
+      method: values.method,
+      notes: values.notes || null,
+    })
+    if (saveError) return saveError.message
+    await refresh()
+    return null
+  }
   const newSubscriberCount = activeSubscribers.filter((subscriber) => subscriber.start_date.slice(0, 7) === currentMonth).length
   const alerts = buildAlerts(data, now)
   const selectableMonths = Array.from({ length: 12 }, (_, index) => {
@@ -230,7 +248,7 @@ export default function Dashboard() {
           <div className="getting-started-steps">
             <button onClick={() => navigate('/subscribers')} type="button"><span>1</span>Add a subscriber</button>
             <button onClick={() => navigate('/devices')} type="button"><span>2</span>Add a device</button>
-            <button onClick={() => navigate('/payments')} type="button"><span>3</span>Record a payment</button>
+            <button onClick={() => setPaymentSubscriber(null)} type="button"><span>3</span>Record a payment</button>
           </div>
         </section>
       )}
@@ -247,7 +265,7 @@ export default function Dashboard() {
               {selectableMonths.map((month) => <option key={month.value} value={month.value}>{month.label}</option>)}
             </select>
           </label>
-          <button className="primary-button" onClick={() => navigate('/payments')} type="button">
+          <button className="primary-button" onClick={() => setPaymentSubscriber(null)} type="button">
             <Plus aria-hidden="true" size={16} /> Record payment
           </button>
         </div>
@@ -353,11 +371,11 @@ export default function Dashboard() {
                     return (
                       <tr key={subscriber.id}>
                         <td><PersonCell name={subscriber.name} detail={subscriber.contact ?? undefined} /></td>
-                        <td>{subscriber.plan ?? (subscriber.plan_speed_mbps === null ? '—' : `${subscriber.plan_speed_mbps} Mbps`)}</td>
+                        <td>{subscriber.plan_speed_mbps === null ? '—' : `${subscriber.plan_speed_mbps} Mbps`}</td>
                         <td>{ordinal(getDueDay(subscriber))}</td>
                         <td className="strong-cell">{money.format(balance)}</td>
                         <td><StatusBadge status={overdue ? 'Overdue' : 'Due soon'} /></td>
-                        <td><button className="small-outline-button" onClick={() => navigate('/payments')} type="button">Record payment</button></td>
+                        <td><button className="small-outline-button" onClick={() => setPaymentSubscriber(subscriber)} type="button">Record payment</button></td>
                       </tr>
                     )
                   })}
@@ -423,13 +441,21 @@ export default function Dashboard() {
           </div>
         ) : loading ? <LoadingLine /> : (
           <EmptyState
-            action={<button className="primary-button" onClick={() => navigate('/payments')} type="button"><Plus size={15} />Record your first payment</button>}
+            action={<button className="primary-button" onClick={() => setPaymentSubscriber(null)} type="button"><Plus size={15} />Record your first payment</button>}
             icon={<CreditCard size={22} />}
             title="No payments yet"
             text="Your latest payments will appear here."
           />
         )}
       </section>
+      {paymentSubscriber !== undefined && (
+        <RecordPaymentDialog
+          onClose={() => setPaymentSubscriber(undefined)}
+          onSave={savePayment}
+          selectedSubscriber={paymentSubscriber}
+          subscribers={data.subscribers}
+        />
+      )}
     </div>
   )
 }

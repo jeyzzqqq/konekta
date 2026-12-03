@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { ChangeEvent } from 'react'
-import { ChevronLeft, ChevronRight, Download, Plus, Search } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Download, Plus, Search, X } from 'lucide-react'
 import type { PostgrestError } from '@supabase/supabase-js'
+import RecordPaymentDialog from '../components/RecordPaymentDialog.tsx'
+import type { RecordPaymentValues } from '../components/RecordPaymentDialog.tsx'
 import SubscriberFormDialog from '../components/subscribers/SubscriberFormDialog.tsx'
 import type { SubscriberFormValues } from '../components/subscribers/SubscriberFormDialog.tsx'
 import SubscribersTable from '../components/subscribers/SubscribersTable.tsx'
@@ -16,7 +18,7 @@ type PaymentFilter = 'all' | 'paid' | 'due soon' | 'overdue'
 type SortOption = 'name-asc' | 'name-desc' | 'rate-desc' | 'due-day' | 'paid-newest' | 'paid-oldest'
 
 const pageSize = 8
-const subscriberFields = 'id,user_id,name,contact,address,monthly_fee,start_date,status,notes,plan,plan_speed_mbps,due_day,created_at'
+const subscriberFields = 'id,user_id,name,contact,address,monthly_fee,start_date,status,notes,plan_speed_mbps,due_day,created_at'
 const paymentFields = 'id,user_id,subscriber_id,amount,paid_on,period_month,method,notes,created_at'
 
 function dateInputValue(date: Date): string {
@@ -48,6 +50,10 @@ export default function Subscribers() {
   const [sortOption, setSortOption] = useState<SortOption>('name-asc')
   const [page, setPage] = useState(1)
   const [formSubscriber, setFormSubscriber] = useState<Subscriber | null | undefined>(undefined)
+  const [paymentSubscriber, setPaymentSubscriber] = useState<Subscriber | null | undefined>(undefined)
+  const [deleteSubscriber, setDeleteSubscriber] = useState<Subscriber | null>(null)
+  const [deleteError, setDeleteError] = useState('')
+  const [deleting, setDeleting] = useState(false)
   const [now] = useState(() => new Date())
 
   const loadData = useCallback(async () => {
@@ -152,7 +158,7 @@ export default function Subscribers() {
     const rows = filteredSubscribers.map((subscriber) => [
       subscriber.name,
       subscriber.contact ?? '',
-      subscriber.plan ?? '',
+      subscriber.plan_speed_mbps === null ? '' : `${subscriber.plan_speed_mbps} Mbps`,
       String(subscriber.monthly_fee),
       String(getDueDay(subscriber)),
       getLatestPaidOn(subscriber.id, payments),
@@ -175,7 +181,7 @@ export default function Subscribers() {
     const subscriberValues = {
       name: values.name,
       contact: values.contact || null,
-      plan: values.plan || null,
+      plan_speed_mbps: values.plan_speed_mbps,
       monthly_fee: values.monthly_fee,
       due_day: values.due_day,
       status: values.status,
@@ -201,6 +207,95 @@ export default function Subscribers() {
       : [result.data, ...current])
     setPage(1)
     return null
+  }
+
+  async function savePayment(values: RecordPaymentValues): Promise<string | null> {
+    const { error: saveError } = await supabase.from('payments').insert({
+      subscriber_id: values.subscriber_id,
+      amount: values.amount,
+      paid_on: values.paid_on,
+      period_month: values.period_month,
+      method: values.method,
+      notes: values.notes || null,
+    })
+    if (saveError) return saveError.message
+
+    try {
+      const result = await loadData()
+      setSubscribers(result.subscribers)
+      setPayments(result.payments)
+      setError(result.error)
+    } catch (loadError: unknown) {
+      setError(loadError instanceof Error
+        ? `Payment recorded, but the list could not be refreshed: ${loadError.message}`
+        : 'Payment recorded, but the list could not be refreshed.')
+    }
+    return null
+  }
+
+  async function toggleSubscriberStatus(subscriber: Subscriber) {
+    const status = subscriber.status === 'active' ? 'suspended' : 'active'
+    const { data: updatedSubscriber, error: updateError } = await supabase
+      .from('subscribers')
+      .update({ status })
+      .eq('id', subscriber.id)
+      .eq('user_id', userId)
+      .select(subscriberFields)
+      .single()
+    if (updateError) {
+      setError(updateError.message)
+      return
+    }
+    setError('')
+    setSubscribers((current) => current.map((item) =>
+      item.id === updatedSubscriber.id ? updatedSubscriber : item,
+    ))
+  }
+
+  async function confirmDeleteSubscriber() {
+    if (!deleteSubscriber || !userId) return
+    setDeleteError('')
+    setDeleting(true)
+    try {
+      const { error: detachError } = await supabase
+        .from('devices')
+        .update({ subscriber_id: null })
+        .eq('subscriber_id', deleteSubscriber.id)
+        .eq('user_id', userId)
+      if (detachError) {
+        setDeleteError(`Could not unassign this subscriber's devices: ${detachError.message}`)
+        return
+      }
+
+      const { error: paymentsError } = await supabase
+        .from('payments')
+        .delete()
+        .eq('subscriber_id', deleteSubscriber.id)
+        .eq('user_id', userId)
+      if (paymentsError) {
+        setDeleteError(`Devices were unassigned, but payment records could not be deleted: ${paymentsError.message}`)
+        return
+      }
+
+      const { error: subscriberError } = await supabase
+        .from('subscribers')
+        .delete()
+        .eq('id', deleteSubscriber.id)
+        .eq('user_id', userId)
+      if (subscriberError) {
+        setDeleteError(`Devices were unassigned and payments deleted, but the subscriber could not be deleted: ${subscriberError.message}`)
+        return
+      }
+
+      setSubscribers((current) => current.filter((subscriber) => subscriber.id !== deleteSubscriber.id))
+      setPayments((current) => current.filter((payment) => payment.subscriber_id !== deleteSubscriber.id))
+      setDeleteSubscriber(null)
+      setError('')
+    } catch (deleteError: unknown) {
+      setDeleteError(deleteError instanceof Error ? deleteError.message : 'Unable to delete subscriber.')
+    } finally {
+      setDeleting(false)
+    }
   }
 
   return (
@@ -288,6 +383,12 @@ export default function Subscribers() {
           <SubscribersTable
             now={now}
             onEdit={(subscriber) => setFormSubscriber(subscriber)}
+            onDelete={(subscriber) => {
+              setDeleteError('')
+              setDeleteSubscriber(subscriber)
+            }}
+            onRecordPayment={(subscriber) => setPaymentSubscriber(subscriber)}
+            onToggleStatus={(subscriber) => void toggleSubscriberStatus(subscriber)}
             payments={payments}
             subscribers={visibleSubscribers}
           />
@@ -333,6 +434,62 @@ export default function Subscribers() {
           onSave={saveSubscriber}
           subscriber={formSubscriber}
         />
+      )}
+      {paymentSubscriber !== undefined && (
+        <RecordPaymentDialog
+          onClose={() => setPaymentSubscriber(undefined)}
+          onSave={savePayment}
+          selectedSubscriber={paymentSubscriber}
+          subscribers={subscribers}
+        />
+      )}
+      {deleteSubscriber && (
+        <div className="subscriber-modal-backdrop">
+          <section
+            aria-labelledby="delete-subscriber-dialog-title"
+            aria-modal="true"
+            className="subscriber-dialog subscriber-delete-dialog"
+            role="alertdialog"
+          >
+            <header className="subscriber-dialog-header">
+              <div>
+                <h2 id="delete-subscriber-dialog-title">Delete {deleteSubscriber.name}?</h2>
+                <p>This action cannot be undone.</p>
+              </div>
+              <button
+                aria-label="Close dialog"
+                className="subscriber-icon-button"
+                disabled={deleting}
+                onClick={() => setDeleteSubscriber(null)}
+                type="button"
+              >
+                <X aria-hidden="true" size={18} />
+              </button>
+            </header>
+            <p className="subscriber-delete-warning">
+              This will also delete this subscriber’s payment records and unassign their devices.
+            </p>
+            {deleteError && <p className="subscriber-form-error" role="alert">{deleteError}</p>}
+            <footer className="subscriber-dialog-actions">
+              <button
+                className="subscriber-secondary-button"
+                disabled={deleting}
+                onClick={() => setDeleteSubscriber(null)}
+                type="button"
+              >
+                Cancel
+              </button>
+              <button
+                className="subscriber-danger-button"
+                disabled={deleting}
+                onClick={() => void confirmDeleteSubscriber()}
+                type="button"
+              >
+                {deleting ? 'Deleting…' : 'Delete subscriber'}
+              </button>
+            </footer>
+          </section>
+        </div>
       )}
     </div>
   )
