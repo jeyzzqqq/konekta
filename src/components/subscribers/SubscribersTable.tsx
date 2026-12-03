@@ -1,0 +1,134 @@
+import { MoreHorizontal } from 'lucide-react'
+import { getDueDay, getSubscriberPaymentStatus } from '../../lib/billing.ts'
+import type { Payment, Subscriber } from '../../types/database.ts'
+
+type SubscribersTableProps = {
+  subscribers: Subscriber[]
+  payments: Payment[]
+  now: Date
+  onEdit: (subscriber: Subscriber) => void
+}
+
+const money = new Intl.NumberFormat('en-PH', {
+  style: 'currency',
+  currency: 'PHP',
+  maximumFractionDigits: 0,
+})
+
+function initials(name: string): string {
+  return name.split(/\s+/).slice(0, 2).map((part) => part.charAt(0)).join('').toUpperCase() || 'S'
+}
+
+function ordinal(value: number): string {
+  const suffix = value % 100 >= 11 && value % 100 <= 13 ? 'th' : ['th', 'st', 'nd', 'rd'][value % 10] ?? 'th'
+  return `${value}${suffix}`
+}
+
+function latestPaymentDate(subscriberId: string, payments: Payment[]): string {
+  const paidOn = payments
+    .filter((payment) => payment.subscriber_id === subscriberId)
+    .map((payment) => payment.paid_on.slice(0, 10))
+    .sort()
+    .at(-1)
+  if (!paidOn) return '—'
+  const date = new Date(`${paidOn}T00:00:00`)
+  return Number.isNaN(date.getTime())
+    ? '—'
+    : date.toLocaleDateString('en-PH', { month: 'short', day: 'numeric', year: 'numeric' })
+}
+
+const paymentLabels = {
+  paid: 'Paid',
+  overdue: 'Overdue',
+  'due soon': 'Due soon',
+  upcoming: 'Upcoming',
+  ended: '—',
+} as const
+
+const statusLabels = {
+  active: 'Active',
+  suspended: 'Suspended',
+  ended: 'Ended',
+} as const
+
+export default function SubscribersTable({
+  subscribers,
+  payments,
+  now,
+  onEdit,
+}: SubscribersTableProps) {
+  if (!subscribers.length) {
+    return (
+      <div className="subscribers-empty">
+        <strong>No subscribers found</strong>
+        <p>Try adjusting your search or filters.</p>
+      </div>
+    )
+  }
+
+  return (
+    <div className="subscribers-table-scroll">
+      <table className="subscribers-table">
+        <thead>
+          <tr>
+            <th scope="col">Subscriber</th>
+            <th scope="col">Plan</th>
+            <th scope="col">Monthly rate</th>
+            <th scope="col">Due day</th>
+            <th scope="col">Last paid</th>
+            <th scope="col">Payment</th>
+            <th scope="col">Status</th>
+            <th scope="col"><span className="sr-only">Actions</span></th>
+          </tr>
+        </thead>
+        <tbody>
+          {subscribers.map((subscriber) => {
+            const paymentStatus = getSubscriberPaymentStatus(subscriber, payments, now)
+            const plan = subscriber.plan ?? (
+              subscriber.plan_speed_mbps === null ? '—' : `${subscriber.plan_speed_mbps} Mbps`
+            )
+            return (
+              <tr key={subscriber.id}>
+                <td>
+                  <span className="subscriber-person">
+                    <span aria-hidden="true" className="subscriber-avatar">{initials(subscriber.name)}</span>
+                    <span className="subscriber-person-copy">
+                      <strong>{subscriber.name}</strong>
+                      <small>{subscriber.contact || 'No contact number'}</small>
+                    </span>
+                  </span>
+                </td>
+                <td>{plan}</td>
+                <td className="subscriber-rate">{money.format(subscriber.monthly_fee)}</td>
+                <td>{ordinal(getDueDay(subscriber))}</td>
+                <td>{latestPaymentDate(subscriber.id, payments)}</td>
+                <td>
+                  <span className={`subscriber-payment-badge subscriber-payment-${paymentStatus.replace(' ', '-')}`}>
+                    {paymentStatus !== 'ended' && <span aria-hidden="true" />}
+                    {paymentLabels[paymentStatus]}
+                  </span>
+                </td>
+                <td>
+                  <span className={`subscriber-status-badge subscriber-status-${subscriber.status}`}>
+                    <span aria-hidden="true" />
+                    {statusLabels[subscriber.status]}
+                  </span>
+                </td>
+                <td>
+                  <details className="subscriber-row-actions">
+                    <summary aria-label={`Actions for ${subscriber.name}`}>
+                      <MoreHorizontal aria-hidden="true" size={17} />
+                    </summary>
+                    <div className="subscriber-row-menu">
+                      <button onClick={() => onEdit(subscriber)} type="button">Edit details</button>
+                    </div>
+                  </details>
+                </td>
+              </tr>
+            )
+          })}
+        </tbody>
+      </table>
+    </div>
+  )
+}

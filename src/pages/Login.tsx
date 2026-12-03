@@ -181,7 +181,7 @@ export default function Login() {
 
       <div className="mt-5 flex items-center gap-2 rounded-lg bg-primary-tint px-3 py-2.5 text-xs text-secondary">
         <ShieldCheck aria-hidden="true" className="shrink-0 text-primary" size={15} />
-        <span>Prototype: sign up is open for testing.</span>
+        <span>Sign up is open for testing only.</span>
       </div>
     </AuthLayout>
   )

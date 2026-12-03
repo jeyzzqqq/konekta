@@ -30,7 +30,7 @@ export function useDashboardData() {
       const [subscribers, devices, payments] = await Promise.all([
         supabase
           .from('subscribers')
-          .select('id,user_id,name,contact,address,monthly_fee,start_date,status,notes,plan_speed_mbps,due_day,created_at')
+          .select('id,user_id,name,contact,address,monthly_fee,start_date,status,notes,plan,plan_speed_mbps,due_day,created_at')
           .eq('user_id', userId),
         supabase
           .from('devices')

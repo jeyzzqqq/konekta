@@ -9,6 +9,7 @@ import ForgotPassword from './pages/ForgotPassword.tsx'
 import Login from './pages/Login.tsx'
 import ResetPassword from './pages/ResetPassword.tsx'
 import SignUp from './pages/SignUp.tsx'
+import Subscribers from './pages/Subscribers.tsx'
 import VerifyEmail from './pages/VerifyEmail.tsx'
 
 type PublicAuthPageProps = {
@@ -44,7 +45,7 @@ export default function App() {
       <Route element={<ProtectedRoute />}>
         <Route element={<AppShell />}>
           <Route path="/" element={<Dashboard />} />
-          <Route path="/subscribers" element={<PlaceholderPage title="Subscribers" />} />
+          <Route path="/subscribers" element={<Subscribers />} />
           <Route path="/devices" element={<PlaceholderPage title="Devices" />} />
           <Route path="/payments" element={<PlaceholderPage title="Payments" />} />
           <Route path="/billing" element={<PlaceholderPage title="Billing" />} />

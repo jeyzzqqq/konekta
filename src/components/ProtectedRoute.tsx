@@ -7,7 +7,7 @@ export default function ProtectedRoute() {
   if (loading) {
     return (
       <main className="flex min-h-screen items-center justify-center bg-page text-sm text-secondary">
-        Naglo-load...
+        Loading...
       </main>
     )
   }

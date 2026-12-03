@@ -15,8 +15,9 @@ export type Subscriber = {
   start_date: string
   status: 'active' | 'suspended' | 'ended'
   notes: string | null
+  plan: string | null
   plan_speed_mbps: number | null
-  due_day: number | null
+  due_day: number
   created_at: string
 }
 

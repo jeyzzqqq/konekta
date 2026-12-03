@@ -14,6 +14,7 @@ import {
 } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import { useDashboardData } from '../hooks/useDashboardData.ts'
+import { getBalance, getDueDay, hasPaymentForMonth, isDueSoon, isOverdue } from '../lib/billing.ts'
 import type { Device, Payment, Subscriber } from '../types/database.ts'
 
 const money = new Intl.NumberFormat('en-PH', {
@@ -38,40 +39,6 @@ function initials(name: string): string {
 function ordinal(value: number): string {
   const suffix = value % 100 >= 11 && value % 100 <= 13 ? 'th' : ['th', 'st', 'nd', 'rd'][value % 10] ?? 'th'
   return `${value}${suffix}`
-}
-
-function dueDay(subscriber: Subscriber): number {
-  if (subscriber.due_day !== null) return subscriber.due_day
-  return new Date(`${subscriber.start_date}T00:00:00`).getDate()
-}
-
-function getDueDate(subscriber: Subscriber, month: string): Date {
-  const [year, monthNumber] = month.split('-').map(Number)
-  const requestedDay = dueDay(subscriber)
-  const lastDay = new Date(year, monthNumber, 0).getDate()
-  return new Date(year, monthNumber - 1, Math.min(Math.max(requestedDay, 1), lastDay))
-}
-
-function getBalance(subscriber: Subscriber, payments: Payment[], periodMonth: string): number {
-  const paid = payments
-    .filter((payment) => payment.subscriber_id === subscriber.id && payment.period_month.slice(0, 7) === periodMonth)
-    .reduce((sum, payment) => sum + payment.amount, 0)
-  return subscriber.monthly_fee - paid
-}
-
-function isOverdue(subscriber: Subscriber, balance: number, month: string, now: Date): boolean {
-  if (balance <= 0) return false
-  const due = getDueDate(subscriber, month)
-  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate())
-  return due < today
-}
-
-function isDueSoon(subscriber: Subscriber, balance: number, month: string, now: Date): boolean {
-  if (balance <= 0) return false
-  const due = getDueDate(subscriber, month)
-  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate())
-  const daysUntilDue = Math.floor((due.getTime() - today.getTime()) / 86400000)
-  return daysUntilDue >= 0 && daysUntilDue <= 7
 }
 
 function monthKey(date: Date): string {
@@ -188,9 +155,9 @@ export default function Dashboard() {
     year: 'numeric',
   })
   const activeSubscribers = data.subscribers.filter((subscriber) => subscriber.status === 'active')
-  const periodPayments = data.payments.filter((payment) => payment.period_month.slice(0, 7) === currentMonth)
-  const paidSubscriberIds = new Set(periodPayments.map((payment) => payment.subscriber_id))
-  const paidCount = activeSubscribers.filter((subscriber) => paidSubscriberIds.has(subscriber.id)).length
+  const paidCount = activeSubscribers.filter((subscriber) =>
+    hasPaymentForMonth(subscriber.id, data.payments, currentMonth),
+  ).length
   const attentionCandidates = activeSubscribers.map((subscriber) => ({
     subscriber,
     balance: getBalance(subscriber, data.payments, currentMonth),
@@ -386,8 +353,8 @@ export default function Dashboard() {
                     return (
                       <tr key={subscriber.id}>
                         <td><PersonCell name={subscriber.name} detail={subscriber.contact ?? undefined} /></td>
-                        <td>{subscriber.plan_speed_mbps === null ? '—' : `${subscriber.plan_speed_mbps} Mbps`}</td>
-                        <td>{ordinal(dueDay(subscriber))}</td>
+                        <td>{subscriber.plan ?? (subscriber.plan_speed_mbps === null ? '—' : `${subscriber.plan_speed_mbps} Mbps`)}</td>
+                        <td>{ordinal(getDueDay(subscriber))}</td>
                         <td className="strong-cell">{money.format(balance)}</td>
                         <td><StatusBadge status={overdue ? 'Overdue' : 'Due soon'} /></td>
                         <td><button className="small-outline-button" onClick={() => navigate('/payments')} type="button">Record payment</button></td>
