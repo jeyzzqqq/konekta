@@ -39,6 +39,7 @@ export type PaymentMethod = 'cash' | 'gcash' | 'maya' | 'bank' | 'other'
 export type Payment = {
   id: string
   user_id: string
+  receipt_no: number
   subscriber_id: string
   amount: number
   paid_on: string

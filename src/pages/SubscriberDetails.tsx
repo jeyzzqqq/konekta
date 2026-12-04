@@ -16,7 +16,7 @@ import type { RecordPaymentValues } from '../components/RecordPaymentDialog.tsx'
 import SubscriberDeleteDialog from '../components/subscribers/SubscriberDeleteDialog.tsx'
 import SubscriberDeviceList from '../components/subscribers/SubscriberDeviceList.tsx'
 import PaymentHistoryTable from '../components/subscribers/PaymentHistoryTable.tsx'
-import PaymentReceiptDialog from '../components/subscribers/PaymentReceiptDialog.tsx'
+import Toast from '../components/Toast.tsx'
 import {
   SubscriberDetailsError,
   SubscriberDetailsSkeleton,
@@ -36,7 +36,7 @@ import { deleteSubscriberRecords } from '../lib/subscriberRecords.ts'
 import type { Device, Payment, Subscriber } from '../types/database.ts'
 
 const subscriberFields = 'id,user_id,name,contact,address,monthly_fee,start_date,status,notes,plan_speed_mbps,due_day,created_at'
-const paymentFields = 'id,user_id,subscriber_id,amount,paid_on,period_month,method,reference_no,notes,created_at'
+const paymentFields = 'id,user_id,receipt_no,subscriber_id,amount,paid_on,period_month,method,reference_no,notes,created_at'
 const deviceFields = 'id,user_id,subscriber_id,owner_type,device_name,mac_address,ip_address,device_type,notes,first_seen,created_at'
 
 const money = new Intl.NumberFormat('en-PH', {
@@ -268,7 +268,7 @@ export default function SubscriberDetails() {
   const [disconnectOpen, setDisconnectOpen] = useState(false)
   const [disconnecting, setDisconnecting] = useState(false)
   const [deleteOpen, setDeleteOpen] = useState(false)
-  const [receiptPayment, setReceiptPayment] = useState<Payment | null>(null)
+  const [paymentToast, setPaymentToast] = useState(false)
   const [now] = useState(() => new Date())
 
   const fetchDetails = useCallback(async () => {
@@ -544,7 +544,7 @@ export default function SubscriberDetails() {
                 <SubscriberDeviceList devices={devices} subscriberId={subscriber.id} />
               </div>
               <PaymentHistoryCard
-                onPrint={setReceiptPayment}
+                onPrint={(payment) => navigate(`/payments/${payment.id}/receipt`)}
                 onRecordPayment={() => setPaymentOpen(true)}
                 payments={payments}
               />
@@ -556,7 +556,7 @@ export default function SubscriberDetails() {
           )}
           {activeTab === 'payments' && (
             <PaymentHistoryCard
-              onPrint={setReceiptPayment}
+              onPrint={(payment) => navigate(`/payments/${payment.id}/receipt`)}
               onRecordPayment={() => setPaymentOpen(true)}
               payments={payments}
             />
@@ -596,17 +596,26 @@ export default function SubscriberDetails() {
         <RecordPaymentDialog
           onClose={() => setPaymentOpen(false)}
           onSave={savePayment}
+          onSaved={async () => {
+            try {
+              const result = await fetchDetails()
+              setSubscriber(result.subscriber)
+              setPayments(result.payments)
+              setDevices(result.devices)
+            } catch (refreshError: unknown) {
+              setActionError(refreshError instanceof Error
+                ? `Payment recorded, but the subscriber could not be refreshed: ${refreshError.message}`
+                : 'Payment recorded, but the subscriber could not be refreshed.')
+            }
+            setPaymentToast(true)
+            window.setTimeout(() => setPaymentToast(false), 5000)
+          }}
+          payments={payments}
           selectedSubscriber={subscriber}
           subscribers={[subscriber]}
         />
       )}
-      {subscriber && receiptPayment && (
-        <PaymentReceiptDialog
-          onClose={() => setReceiptPayment(null)}
-          payment={receiptPayment}
-          subscriber={subscriber}
-        />
-      )}
+      {paymentToast && <div className="fixed bottom-5 right-5 z-40 w-[min(360px,calc(100vw-2.5rem))]"><Toast message="Payment recorded" variant="success" /></div>}
       {subscriber && deleteOpen && (
         <SubscriberDeleteDialog
           onClose={() => setDeleteOpen(false)}

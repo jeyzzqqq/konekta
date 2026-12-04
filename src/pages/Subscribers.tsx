@@ -24,7 +24,7 @@ type SortOption = 'name-asc' | 'name-desc' | 'rate-desc' | 'due-day' | 'paid-new
 
 const pageSize = 8
 const subscriberFields = 'id,user_id,name,contact,address,monthly_fee,start_date,status,notes,plan_speed_mbps,due_day,created_at'
-const paymentFields = 'id,user_id,subscriber_id,amount,paid_on,period_month,method,reference_no,notes,created_at'
+const paymentFields = 'id,user_id,receipt_no,subscriber_id,amount,paid_on,period_month,method,reference_no,notes,created_at'
 
 function dateInputValue(date: Date): string {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
@@ -453,6 +453,8 @@ export default function Subscribers() {
         <RecordPaymentDialog
           onClose={() => setPaymentSubscriber(undefined)}
           onSave={savePayment}
+          onSaved={() => setToast({ message: 'Payment recorded', variant: 'success' })}
+          payments={payments}
           selectedSubscriber={paymentSubscriber}
           subscribers={subscribers}
         />

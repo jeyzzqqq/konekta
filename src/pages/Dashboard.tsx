@@ -15,6 +15,7 @@ import {
 import { useNavigate } from 'react-router-dom'
 import RecordPaymentDialog from '../components/RecordPaymentDialog.tsx'
 import type { RecordPaymentValues } from '../components/RecordPaymentDialog.tsx'
+import Toast from '../components/Toast.tsx'
 import { useDashboardData } from '../hooks/useDashboardData.ts'
 import { getBalance, getDueDay, hasPaymentForMonth, isDueSoon, isOverdue } from '../lib/billing.ts'
 import { formatPaymentMethod } from '../lib/billing.ts'
@@ -152,6 +153,7 @@ export default function Dashboard() {
     () => sessionStorage.getItem('konekta-getting-started-dismissed') !== 'true',
   )
   const [paymentSubscriber, setPaymentSubscriber] = useState<Subscriber | null | undefined>(undefined)
+  const [paymentToast, setPaymentToast] = useState(false)
   const [selectedMonth, setSelectedMonth] = useState(() => monthKey(new Date()))
   const now = new Date()
   const currentMonth = selectedMonth
@@ -214,7 +216,6 @@ export default function Dashboard() {
       notes: values.notes || null,
     })
     if (saveError) return saveError.message
-    await refresh()
     return null
   }
   const newSubscriberCount = activeSubscribers.filter((subscriber) => subscriber.start_date.slice(0, 7) === currentMonth).length
@@ -454,10 +455,17 @@ export default function Dashboard() {
         <RecordPaymentDialog
           onClose={() => setPaymentSubscriber(undefined)}
           onSave={savePayment}
+          onSaved={async () => {
+            await refresh()
+            setPaymentToast(true)
+            window.setTimeout(() => setPaymentToast(false), 5000)
+          }}
+          payments={data.payments}
           selectedSubscriber={paymentSubscriber}
           subscribers={data.subscribers}
         />
       )}
+      {paymentToast && <div className="fixed bottom-5 right-5 z-40 w-[min(360px,calc(100vw-2.5rem))]"><Toast message="Payment recorded" variant="success" /></div>}
     </div>
   )
 }

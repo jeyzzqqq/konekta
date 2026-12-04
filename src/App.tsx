@@ -7,6 +7,8 @@ import ProtectedRoute from './components/ProtectedRoute.tsx'
 import Dashboard from './pages/Dashboard.tsx'
 import Devices from './pages/Devices.tsx'
 import DeviceForm from './pages/DeviceForm.tsx'
+import Payments from './pages/Payments.tsx'
+import PaymentReceipt from './pages/PaymentReceipt.tsx'
 import ForgotPassword from './pages/ForgotPassword.tsx'
 import Login from './pages/Login.tsx'
 import ResetPassword from './pages/ResetPassword.tsx'
@@ -46,6 +48,7 @@ export default function App() {
       <Route path="/auth/callback" element={<AuthCallback />} />
       <Route path="/reset-password" element={<ResetPassword />} />
       <Route element={<ProtectedRoute />}>
+        <Route path="/payments/:id/receipt" element={<PaymentReceipt />} />
         <Route element={<AppShell />}>
           <Route path="/" element={<Dashboard />} />
           <Route path="/subscribers/:id" element={<SubscriberDetails />} />
@@ -53,7 +56,7 @@ export default function App() {
           <Route path="/devices" element={<Devices />} />
           <Route path="/devices/new" element={<DeviceForm />} />
           <Route path="/devices/:id/edit" element={<DeviceForm />} />
-          <Route path="/payments" element={<PlaceholderPage title="Payments" />} />
+          <Route path="/payments" element={<Payments />} />
           <Route path="/billing" element={<PlaceholderPage title="Billing" />} />
           <Route path="/alerts" element={<PlaceholderPage title="Alerts" />} />
           <Route path="/reports" element={<PlaceholderPage title="Reports" />} />
