@@ -9,7 +9,7 @@ import RecordPaymentDialog from '../components/RecordPaymentDialog.tsx'
 import type { RecordPaymentValues } from '../components/RecordPaymentDialog.tsx'
 import Toast from '../components/Toast.tsx'
 import { useAuth } from '../context/AuthContext.tsx'
-import { getBillingSummary, getCalendarDayDifference, getDueDate } from '../lib/billing.ts'
+import { getBillingSummary, getMonthKey } from '../lib/billing.ts'
 import type { BillingStatus } from '../lib/billing.ts'
 import { supabase } from '../lib/supabase.ts'
 import type { Payment, Subscriber } from '../types/database.ts'
@@ -25,15 +25,12 @@ function isBillingTab(value: string | null): value is BillingTab {
   return value === 'overdue' || value === 'due-soon' || value === 'unpaid' || value === 'paid'
 }
 
-function monthKey(date: Date): string {
-  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`
-}
-
 function localDateStamp(date: Date): string {
-  return `${monthKey(date)}-${String(date.getDate()).padStart(2, '0')}`
+  return `${getMonthKey(date)}-${String(date.getDate()).padStart(2, '0')}`
 }
 
-function formatDate(date: Date): string {
+function formatDate(date: Date | null): string {
+  if (!date) return '—'
   return date.toLocaleDateString('en-PH', { month: 'short', day: 'numeric', year: 'numeric' })
 }
 
@@ -59,7 +56,7 @@ function sortByName(left: BillingTableRow, right: BillingTableRow): number {
   return left.subscriber.name.localeCompare(right.subscriber.name)
 }
 
-function statusRank(status: BillingStatus): number {
+function statusRank(status: BillingStatus | null): number {
   if (status === 'overdue') return 0
   if (status === 'due_soon') return 1
   if (status === 'upcoming') return 2
@@ -156,13 +153,9 @@ export default function Billing() {
       if (!paymentBySubscriber.has(subscriber.id)) {
         paymentBySubscriber.set(subscriber.id, latestPaymentFor(subscriber.id, payments))
       }
-      const summary = getBillingSummary(subscriber, payments, now)
-      const dueDate = getDueDate(subscriber, monthKey(now))
       return [subscriber.id, {
         subscriber,
-        summary,
-        currentDueDate: dueDate,
-        daysUntilDue: Math.max(0, getCalendarDayDifference(now, dueDate)),
+        summary: getBillingSummary(subscriber, payments, now),
         latestPayment: paymentBySubscriber.get(subscriber.id) ?? null,
       }]
     }))
@@ -174,15 +167,20 @@ export default function Billing() {
   [allRows])
   const dueSoonRows = useMemo(() => allRows
     .filter((row) => row.summary.billingStatus === 'due_soon')
-    .sort((left, right) => left.currentDueDate.getTime() - right.currentDueDate.getTime() || sortByName(left, right)),
+    .sort((left, right) =>
+      (left.summary.currentMonthDueDate?.getTime() ?? 0) -
+        (right.summary.currentMonthDueDate?.getTime() ?? 0) ||
+      sortByName(left, right),
+    ),
   [allRows])
   const unpaidRows = useMemo(() => allRows
-    .filter((row) => row.summary.billingStatus !== 'paid')
+    .filter((row) => row.summary.billingStatus !== null && row.summary.billingStatus !== 'paid')
     .sort((left, right) =>
       statusRank(left.summary.billingStatus) - statusRank(right.summary.billingStatus) ||
       (left.summary.billingStatus === 'overdue' && right.summary.billingStatus === 'overdue'
         ? right.summary.daysOverdue - left.summary.daysOverdue
-        : left.currentDueDate.getTime() - right.currentDueDate.getTime()) ||
+        : (left.summary.currentMonthDueDate?.getTime() ?? 0) -
+          (right.summary.currentMonthDueDate?.getTime() ?? 0)) ||
       sortByName(left, right),
     ),
   [allRows])
@@ -229,15 +227,15 @@ export default function Billing() {
 
   function exportRows() {
     const headings = ['subscriber', 'plan (Mbps)', 'due date', 'days overdue', 'aging', 'unpaid months', 'balance', 'status']
-    const csvRows = rows.map(({ subscriber, summary, currentDueDate }) => [
+    const csvRows = rows.map(({ subscriber, summary }) => [
       subscriber.name,
       subscriber.plan_speed_mbps === null ? '' : String(subscriber.plan_speed_mbps),
-      formatDate(summary.oldestUnpaidDueDate ?? currentDueDate),
+      formatDate(summary.oldestUnpaidDueDate ?? summary.currentMonthDueDate),
       String(summary.daysOverdue),
       summary.billingStatus === 'overdue' ? agingBand(summary.daysOverdue) : '',
       String(summary.unpaidCount),
       String(summary.balance),
-      summary.billingStatus,
+      summary.billingStatus ?? '',
     ])
     const csv = [headings, ...csvRows].map((row) => row.map(csvCell).join(',')).join('\r\n')
     const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }))
@@ -403,7 +401,6 @@ export default function Billing() {
 
       {paymentSubscriber && (
         <RecordPaymentDialog
-          defaultPeriodMonth={rowById.get(paymentSubscriber.id)?.summary.unpaidMonths[0]?.slice(0, 7)}
           onClose={() => setPaymentSubscriber(null)}
           onSave={savePayment}
           onSaved={refreshAfterPayment}

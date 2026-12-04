@@ -6,8 +6,6 @@ import type { Payment, Subscriber } from '../../types/database.ts'
 export type BillingTableRow = {
   subscriber: Subscriber
   summary: BillingSummary
-  currentDueDate: Date
-  daysUntilDue: number
   latestPayment: Payment | null
 }
 
@@ -47,13 +45,14 @@ function ordinal(value: number): string {
   return `${value}${suffix}`
 }
 
-function statusStyle(status: BillingStatus): string {
+function statusStyle(status: BillingStatus | null): string {
   if (status === 'overdue') return 'bg-danger-bg text-danger'
   if (status === 'due_soon') return 'bg-warning-bg text-warning'
   return 'bg-page text-secondary'
 }
 
-function statusLabel(status: BillingStatus): string {
+function statusLabel(status: BillingStatus | null): string {
+  if (!status) return '—'
   if (status === 'due_soon') return 'Due soon'
   return status === 'upcoming' ? 'Upcoming' : status === 'paid' ? 'Paid' : 'Overdue'
 }
@@ -159,7 +158,7 @@ export default function BillingTable({ tab, rows, loading, onRecordPayment }: Bi
           <SkeletonRows tab={tab} />
         ) : (
           <tbody>
-            {rows.map(({ subscriber, summary, currentDueDate, daysUntilDue, latestPayment }) => (
+            {rows.map(({ subscriber, summary, latestPayment }) => (
               <tr className="border-t border-line text-secondary" key={subscriber.id}>
                 <SubscriberCell subscriber={subscriber} />
                 {tab === 'overdue' && (
@@ -179,17 +178,19 @@ export default function BillingTable({ tab, rows, loading, onRecordPayment }: Bi
                 )}
                 {tab === 'due-soon' && (
                   <>
-                    <td className="whitespace-nowrap px-2.5">{formatDate(currentDueDate)}</td>
+                    <td className="whitespace-nowrap px-2.5">{formatDate(summary.currentMonthDueDate)}</td>
                     <td className="whitespace-nowrap px-2.5">
-                      {daysUntilDue === 0 ? 'today' : `in ${daysUntilDue} days`}
+                      {summary.daysUntilCurrentDue === 0
+                        ? 'today'
+                        : `in ${summary.daysUntilCurrentDue ?? 0} days`}
                     </td>
-                    <td className="whitespace-nowrap px-2.5 font-semibold text-ink">{money.format(subscriber.monthly_fee)}</td>
+                    <td className="whitespace-nowrap px-2.5 font-semibold text-ink">{money.format(summary.currentMonthRemaining)}</td>
                     <ActionCell onRecordPayment={onRecordPayment} subscriber={subscriber} />
                   </>
                 )}
                 {tab === 'unpaid' && (
                   <>
-                    <td className="whitespace-nowrap px-2.5">{formatDate(summary.oldestUnpaidDueDate ?? currentDueDate)}</td>
+                    <td className="whitespace-nowrap px-2.5">{formatDate(summary.oldestUnpaidDueDate ?? summary.currentMonthDueDate)}</td>
                     <td className="px-2.5">
                       <span className={`inline-flex whitespace-nowrap rounded-full px-2 py-1 text-[9px] font-medium ${statusStyle(summary.billingStatus)}`}>
                         {statusLabel(summary.billingStatus)}
@@ -197,7 +198,7 @@ export default function BillingTable({ tab, rows, loading, onRecordPayment }: Bi
                     </td>
                     <td className="whitespace-nowrap px-2.5">{summary.unpaidCount} {summary.unpaidCount === 1 ? 'month' : 'months'}</td>
                     <td className="whitespace-nowrap px-2.5 font-semibold text-ink">
-                      {money.format(summary.billingStatus === 'overdue' ? summary.balance : subscriber.monthly_fee)}
+                      {money.format(summary.billingStatus === 'overdue' ? summary.balance : summary.currentMonthRemaining)}
                     </td>
                     <ActionCell onRecordPayment={onRecordPayment} subscriber={subscriber} />
                   </>

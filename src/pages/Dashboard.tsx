@@ -17,8 +17,7 @@ import RecordPaymentDialog from '../components/RecordPaymentDialog.tsx'
 import type { RecordPaymentValues } from '../components/RecordPaymentDialog.tsx'
 import Toast from '../components/Toast.tsx'
 import { useDashboardData } from '../hooks/useDashboardData.ts'
-import { getBalance, getDueDay, hasPaymentForMonth, isDueSoon, isOverdue } from '../lib/billing.ts'
-import { formatPaymentMethod } from '../lib/billing.ts'
+import { formatPaymentMethod, getBillingSummary, getDueDay, getMonthKey } from '../lib/billing.ts'
 import { supabase } from '../lib/supabase.ts'
 import type { Device, Payment, Subscriber } from '../types/database.ts'
 
@@ -46,10 +45,6 @@ function ordinal(value: number): string {
   return `${value}${suffix}`
 }
 
-function monthKey(date: Date): string {
-  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`
-}
-
 function dateFromString(value: string | null): Date | null {
   if (!value) return null
   const date = new Date(`${value.slice(0, 10)}T00:00:00`)
@@ -66,38 +61,35 @@ function relativeDate(value: string | null): string {
   return date.toLocaleDateString('en-PH', { month: 'short', day: 'numeric', year: 'numeric' })
 }
 
-function buildAlerts(data: { subscribers: Subscriber[]; devices: Device[]; payments: Payment[] }, now: Date): DashboardAlert[] {
+function dateOnlyValue(date: Date): string {
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
+}
+
+function buildAlerts(
+  data: { subscribers: Subscriber[]; devices: Device[]; payments: Payment[] },
+  now: Date,
+): DashboardAlert[] {
   const alerts: DashboardAlert[] = []
-  const currentMonthNumber = now.getFullYear() * 12 + now.getMonth()
   const subscriberById = new Map(data.subscribers.map((subscriber) => [subscriber.id, subscriber]))
-  const paymentsBySubscriber = new Map<string, Payment[]>()
   const paymentsByPeriod = new Map<string, Payment[]>()
 
   for (const payment of data.payments) {
-    const subscriberPayments = paymentsBySubscriber.get(payment.subscriber_id) ?? []
-    subscriberPayments.push(payment)
-    paymentsBySubscriber.set(payment.subscriber_id, subscriberPayments)
     const groupKey = `${payment.subscriber_id}:${payment.period_month}`
     const periodPayments = paymentsByPeriod.get(groupKey) ?? []
     periodPayments.push(payment)
     paymentsByPeriod.set(groupKey, periodPayments)
   }
 
-  for (const subscriber of data.subscribers.filter((item) => item.status === 'active')) {
-    const payments = paymentsBySubscriber.get(subscriber.id) ?? []
-    const latestPeriod = payments
-      .map((payment) => payment.period_month.slice(0, 7))
-      .sort()
-      .at(-1)
-    const baseline = latestPeriod ?? subscriber.start_date.slice(0, 7)
-    const [year, month] = baseline.split('-').map(Number)
-    const monthsSincePayment = currentMonthNumber - (year * 12 + month - 1)
-    if (monthsSincePayment >= 2) {
+  for (const subscriber of data.subscribers.filter((item) => item.status !== 'ended')) {
+    const summary = getBillingSummary(subscriber, data.payments, now)
+    if (summary.unpaidCount >= 2) {
       alerts.push({
         id: `no-payment-${subscriber.id}`,
         kind: 'danger',
-        message: `${subscriber.name} has no payment for 2 or more months`,
-        date: payments.sort((left, right) => right.paid_on.localeCompare(left.paid_on))[0]?.paid_on ?? subscriber.start_date,
+        message: `${subscriber.name} has ${summary.unpaidCount} unpaid months`,
+        date: summary.oldestUnpaidDueDate
+          ? dateOnlyValue(summary.oldestUnpaidDueDate)
+          : subscriber.start_date,
       })
     }
   }
@@ -148,46 +140,49 @@ function buildAlerts(data: { subscribers: Subscriber[]; devices: Device[]; payme
 
 export default function Dashboard() {
   const navigate = useNavigate()
-  const { data, loading, error, refresh } = useDashboardData()
+  const [selectedMonth, setSelectedMonth] = useState(() => getMonthKey(new Date()))
+  const { data, loading, error, refresh, now, billingSummaryById } = useDashboardData(selectedMonth)
   const [showGettingStarted, setShowGettingStarted] = useState(
     () => sessionStorage.getItem('konekta-getting-started-dismissed') !== 'true',
   )
   const [paymentSubscriber, setPaymentSubscriber] = useState<Subscriber | null | undefined>(undefined)
   const [paymentToast, setPaymentToast] = useState(false)
-  const [selectedMonth, setSelectedMonth] = useState(() => monthKey(new Date()))
-  const now = new Date()
   const currentMonth = selectedMonth
   const monthTitle = new Date(`${currentMonth}-01T00:00:00`).toLocaleDateString('en-PH', {
     month: 'long',
     year: 'numeric',
   })
   const activeSubscribers = data.subscribers.filter((subscriber) => subscriber.status === 'active')
-  const paidCount = activeSubscribers.filter((subscriber) =>
-    hasPaymentForMonth(subscriber.id, data.payments, currentMonth),
+  const billableSubscribers = data.subscribers.filter((subscriber) => subscriber.status !== 'ended')
+  const paidCount = billableSubscribers.filter((subscriber) =>
+    billingSummaryById.get(subscriber.id)?.billingStatus === 'paid',
   ).length
-  const attentionCandidates = activeSubscribers.map((subscriber) => ({
-    subscriber,
-    balance: getBalance(subscriber, data.payments, currentMonth),
-  }))
-  const overdueRows = attentionCandidates.filter(({ subscriber, balance }) =>
-    isOverdue(subscriber, balance, currentMonth, now),
-  )
-  const dueSoonRows = attentionCandidates.filter(({ subscriber, balance }) =>
-    !isOverdue(subscriber, balance, currentMonth, now) && isDueSoon(subscriber, balance, currentMonth, now),
-  )
-  const unpaidTotal = overdueRows.reduce((total, row) => total + row.balance, 0)
+  const attentionCandidates = billableSubscribers.flatMap((subscriber) => {
+    const summary = billingSummaryById.get(subscriber.id)
+    if (!summary?.billingStatus) return []
+    return [{
+      subscriber,
+      summary,
+      balance: summary.billingStatus === 'overdue'
+        ? summary.balance
+        : summary.currentMonthRemaining,
+    }]
+  })
+  const overdueRows = attentionCandidates.filter(({ summary }) => summary.billingStatus === 'overdue')
+  const dueSoonRows = attentionCandidates.filter(({ summary }) => summary.billingStatus === 'due_soon')
+  const unpaidTotal = overdueRows.reduce((total, row) => total + row.summary.balance, 0)
   const incomePayments = data.payments.filter((payment) => payment.paid_on.slice(0, 7) === currentMonth)
   const incomeThisMonth = incomePayments.reduce((total, payment) => total + payment.amount, 0)
   const devicesHomeCount = data.devices.filter((device) => device.owner_type === 'personal').length
   const devicesSubscriberCount = data.devices.filter((device) => device.owner_type === 'subscriber').length
   const hasAnyData = data.subscribers.length > 0 || data.devices.length > 0 || data.payments.length > 0
-  const collectionRate = activeSubscribers.length
-    ? Math.round((paidCount / activeSubscribers.length) * 100)
+  const collectionRate = billableSubscribers.length
+    ? Math.round((paidCount / billableSubscribers.length) * 100)
     : null
   const monthStart = new Date(`${currentMonth}-01T00:00:00`)
   const months = Array.from({ length: 12 }, (_, index) => {
     const date = new Date(monthStart.getFullYear(), monthStart.getMonth() - 11 + index, 1)
-    const key = monthKey(date)
+    const key = getMonthKey(date)
     const income = data.payments
       .filter((payment) => payment.paid_on.slice(0, 7) === key)
       .reduce((total, payment) => total + payment.amount, 0)
@@ -222,7 +217,7 @@ export default function Dashboard() {
   const alerts = buildAlerts(data, now)
   const selectableMonths = Array.from({ length: 12 }, (_, index) => {
     const date = new Date(now.getFullYear(), now.getMonth() - index, 1)
-    return { value: monthKey(date), label: date.toLocaleDateString('en-PH', { month: 'long', year: 'numeric' }) }
+    return { value: getMonthKey(date), label: date.toLocaleDateString('en-PH', { month: 'long', year: 'numeric' }) }
   })
 
   function dismissGettingStarted() {
@@ -369,8 +364,8 @@ export default function Dashboard() {
               <table className="dashboard-table attention-table">
                 <thead><tr><th>Subscriber</th><th>Plan</th><th>Due day</th><th>Balance</th><th>Status</th><th /></tr></thead>
                 <tbody>
-                  {attentionRows.map(({ subscriber, balance }) => {
-                    const overdue = isOverdue(subscriber, balance, currentMonth, now)
+                  {attentionRows.map(({ subscriber, summary, balance }) => {
+                    const overdue = summary.billingStatus === 'overdue'
                     return (
                       <tr key={subscriber.id}>
                         <td><PersonCell name={subscriber.name} detail={subscriber.contact ?? undefined} /></td>

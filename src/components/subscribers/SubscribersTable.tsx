@@ -1,11 +1,12 @@
 import { CreditCard, Eye, MoreHorizontal, Pencil, Power, Trash2 } from 'lucide-react'
-import { getDueDay, getSubscriberPaymentStatus } from '../../lib/billing.ts'
+import { getDueDay } from '../../lib/billing.ts'
+import type { BillingStatus } from '../../lib/billing.ts'
 import type { Payment, Subscriber } from '../../types/database.ts'
 
 type SubscribersTableProps = {
   subscribers: Subscriber[]
   payments: Payment[]
-  now: Date
+  billingStatusById: ReadonlyMap<string, BillingStatus | null>
   loading: boolean
   onViewDetails: (subscriber: Subscriber) => void
   onEdit: (subscriber: Subscriber) => void
@@ -42,24 +43,26 @@ function latestPaymentDate(subscriberId: string, payments: Payment[]): string {
     : date.toLocaleDateString('en-PH', { month: 'short', day: 'numeric', year: 'numeric' })
 }
 
-const paymentLabels = {
-  paid: 'Paid',
-  overdue: 'Overdue',
-  'due soon': 'Due soon',
-  upcoming: 'Upcoming',
-  ended: '—',
-} as const
-
 const statusLabels = {
   active: 'Active',
   suspended: 'Suspended',
   ended: 'Ended',
 } as const
 
+function paymentLabel(status: BillingStatus | null): string {
+  if (!status) return '—'
+  if (status === 'due_soon') return 'Due soon'
+  return status.charAt(0).toUpperCase() + status.slice(1)
+}
+
+function paymentClass(status: BillingStatus | null): string {
+  return status === 'due_soon' ? 'due-soon' : status ?? 'upcoming'
+}
+
 export default function SubscribersTable({
   subscribers,
   payments,
-  now,
+  billingStatusById,
   loading,
   onViewDetails,
   onEdit,
@@ -104,7 +107,7 @@ export default function SubscribersTable({
             ))
             : subscribers.length
               ? subscribers.map((subscriber) => {
-            const paymentStatus = getSubscriberPaymentStatus(subscriber, payments, now)
+            const paymentStatus = billingStatusById.get(subscriber.id) ?? null
             const plan = subscriber.plan_speed_mbps === null ? '—' : `${subscriber.plan_speed_mbps} Mbps`
             return (
               <tr
@@ -135,9 +138,9 @@ export default function SubscribersTable({
                 <td>{ordinal(getDueDay(subscriber))}</td>
                 <td>{latestPaymentDate(subscriber.id, payments)}</td>
                 <td>
-                  <span className={`subscriber-payment-badge subscriber-payment-${paymentStatus.replace(' ', '-')}`}>
-                    {paymentStatus !== 'ended' && <span aria-hidden="true" />}
-                    {paymentLabels[paymentStatus]}
+                  <span className={`subscriber-payment-badge subscriber-payment-${paymentClass(paymentStatus)}`}>
+                    {paymentStatus && <span aria-hidden="true" />}
+                    {paymentLabel(paymentStatus)}
                   </span>
                 </td>
                 <td>

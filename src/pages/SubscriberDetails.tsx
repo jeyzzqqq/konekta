@@ -25,12 +25,8 @@ import {
 import SubscriberFormDialog from '../components/subscribers/SubscriberFormDialog.tsx'
 import type { SubscriberFormValues } from '../components/subscribers/SubscriberFormDialog.tsx'
 import { useAuth } from '../context/AuthContext.tsx'
-import {
-  getBalance,
-  getDueDay,
-  getSubscriberPaymentStatus,
-  getUnpaidMonthsCount,
-} from '../lib/billing.ts'
+import { getBillingSummary, getDueDay } from '../lib/billing.ts'
+import type { BillingStatus } from '../lib/billing.ts'
 import { supabase } from '../lib/supabase.ts'
 import { deleteSubscriberRecords } from '../lib/subscriberRecords.ts'
 import type { Device, Payment, Subscriber } from '../types/database.ts'
@@ -75,17 +71,17 @@ function statusStyle(status: Subscriber['status']): string {
   return 'bg-page text-secondary'
 }
 
-function paymentStyle(status: ReturnType<typeof getSubscriberPaymentStatus>): string {
+function paymentStyle(status: BillingStatus | null): string {
   if (status === 'paid') return 'bg-success-bg text-success'
-  if (status === 'due soon') return 'bg-warning-bg text-warning'
+  if (status === 'due_soon') return 'bg-warning-bg text-warning'
   if (status === 'overdue') return 'bg-danger-bg text-danger'
   return 'bg-page text-secondary'
 }
 
-function paymentLabel(status: ReturnType<typeof getSubscriberPaymentStatus>): string {
-  return status === 'ended' ? '—' : status === 'due soon'
-    ? 'Due soon'
-    : status.charAt(0).toUpperCase() + status.slice(1)
+function paymentLabel(status: BillingStatus | null): string {
+  if (!status) return '—'
+  if (status === 'due_soon') return 'Due soon'
+  return status.charAt(0).toUpperCase() + status.slice(1)
 }
 
 function StatusBadge({ status }: { status: Subscriber['status'] }) {
@@ -98,10 +94,10 @@ function StatusBadge({ status }: { status: Subscriber['status'] }) {
   )
 }
 
-function PaymentBadge({ status }: { status: ReturnType<typeof getSubscriberPaymentStatus> }) {
+function PaymentBadge({ status }: { status: BillingStatus | null }) {
   return (
     <span className={`inline-flex items-center gap-1.5 rounded-full px-2 py-1 text-[9px] font-medium ${paymentStyle(status)}`}>
-      {status !== 'ended' && <span className="size-1.5 rounded-full bg-current" />}
+      {status && <span className="size-1.5 rounded-full bg-current" />}
       {paymentLabel(status)}
     </span>
   )
@@ -310,19 +306,14 @@ export default function SubscriberDetails() {
     }
   }, [fetchDetails, retryNumber])
 
-  const paymentStatus = subscriber
-    ? getSubscriberPaymentStatus(subscriber, payments, now)
-    : 'upcoming'
+  const billingSummary = subscriber ? getBillingSummary(subscriber, payments, now) : null
+  const paymentStatus = billingSummary?.billingStatus ?? null
   const lastPaid = payments
     .map((payment) => payment.paid_on.slice(0, 10))
     .sort()
     .at(-1) ?? null
-  const balance = subscriber ? Math.max(0, getBalance(
-    subscriber,
-    payments,
-    `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`,
-  )) : 0
-  const unpaidMonths = subscriber ? getUnpaidMonthsCount(subscriber, payments, now) : 0
+  const balance = billingSummary?.balance ?? 0
+  const unpaidMonths = billingSummary?.unpaidCount ?? 0
   const subtitleParts = subscriber ? [
     subscriber.contact,
     subscriber.address,

@@ -13,13 +13,14 @@ import { SubscribersEmptyState, SubscribersLoadError } from '../components/subsc
 import SubscribersTable from '../components/subscribers/SubscribersTable.tsx'
 import '../components/subscribers/subscribers.css'
 import { useAuth } from '../context/AuthContext.tsx'
-import { getDueDay, getSubscriberPaymentStatus } from '../lib/billing.ts'
+import { getBillingSummary, getDueDay } from '../lib/billing.ts'
+import type { BillingStatus } from '../lib/billing.ts'
 import { supabase } from '../lib/supabase.ts'
 import { deleteSubscriberRecords } from '../lib/subscriberRecords.ts'
 import type { Payment, Subscriber } from '../types/database.ts'
 
 type StatusFilter = 'all' | Subscriber['status']
-type PaymentFilter = 'all' | 'paid' | 'due soon' | 'overdue'
+type PaymentFilter = 'all' | BillingStatus
 type SortOption = 'name-asc' | 'name-desc' | 'rate-desc' | 'due-day' | 'paid-newest' | 'paid-oldest'
 
 const pageSize = 8
@@ -122,10 +123,10 @@ export default function Subscribers() {
     if (location.state) navigate(location.pathname, { replace: true, state: null })
   }, [location.pathname, location.state, navigate])
 
-  const paymentStatusById = useMemo(
+  const billingStatusById = useMemo(
     () => new Map(subscribers.map((subscriber) => [
       subscriber.id,
-      getSubscriberPaymentStatus(subscriber, payments, now),
+      getBillingSummary(subscriber, payments, now).billingStatus,
     ])),
     [subscribers, payments, now],
   )
@@ -137,8 +138,8 @@ export default function Subscribers() {
         subscriber.name.toLocaleLowerCase().includes(query) ||
         (subscriber.contact ?? '').toLocaleLowerCase().includes(query)
       const matchesStatus = statusFilter === 'all' || subscriber.status === statusFilter
-      const paymentStatus = paymentStatusById.get(subscriber.id)
-      const matchesPayment = paymentFilter === 'all' || paymentStatus === paymentFilter
+      const billingStatus = billingStatusById.get(subscriber.id) ?? null
+      const matchesPayment = paymentFilter === 'all' || billingStatus === paymentFilter
       return matchesSearch && matchesStatus && matchesPayment
     })
 
@@ -160,7 +161,7 @@ export default function Subscribers() {
           return left.name.localeCompare(right.name)
       }
     })
-  }, [subscribers, search, statusFilter, paymentFilter, sortOption, paymentStatusById, payments])
+  }, [subscribers, search, statusFilter, paymentFilter, sortOption, billingStatusById, payments])
 
   const totalPages = Math.max(1, Math.ceil(filteredSubscribers.length / pageSize))
   const safePage = Math.min(page, totalPages)
@@ -189,7 +190,9 @@ export default function Subscribers() {
       String(subscriber.monthly_fee),
       String(getDueDay(subscriber)),
       getLatestPaidOn(subscriber.id, payments),
-      paymentStatusById.get(subscriber.id) ?? 'upcoming',
+      billingStatusById.get(subscriber.id) === 'due_soon'
+        ? 'due soon'
+        : billingStatusById.get(subscriber.id) ?? '—',
       subscriber.status,
     ])
     const csv = [headings, ...rows].map((row) => row.map(escapeCsv).join(',')).join('\r\n')
@@ -358,7 +361,8 @@ export default function Subscribers() {
             >
               <option value="all">Payment: all</option>
               <option value="paid">Payment: paid</option>
-              <option value="due soon">Payment: due soon</option>
+              <option value="due_soon">Payment: due soon</option>
+              <option value="upcoming">Payment: upcoming</option>
               <option value="overdue">Payment: overdue</option>
             </select>
           </label>
@@ -381,12 +385,12 @@ export default function Subscribers() {
         {loading ? (
           <SubscribersTable
             loading
-            now={now}
             onViewDetails={(subscriber) => navigate(`/subscribers/${subscriber.id}`)}
             onEdit={(subscriber) => setFormSubscriber(subscriber)}
             onDelete={(subscriber) => setDeleteTarget(subscriber)}
             onRecordPayment={(subscriber) => setPaymentSubscriber(subscriber)}
             onToggleStatus={(subscriber) => void toggleSubscriberStatus(subscriber)}
+            billingStatusById={billingStatusById}
             payments={payments}
             subscribers={[]}
           />
@@ -397,12 +401,12 @@ export default function Subscribers() {
         ) : (
           <SubscribersTable
             loading={false}
-            now={now}
             onViewDetails={(subscriber) => navigate(`/subscribers/${subscriber.id}`)}
             onEdit={(subscriber) => setFormSubscriber(subscriber)}
             onDelete={(subscriber) => setDeleteTarget(subscriber)}
             onRecordPayment={(subscriber) => setPaymentSubscriber(subscriber)}
             onToggleStatus={(subscriber) => void toggleSubscriberStatus(subscriber)}
+            billingStatusById={billingStatusById}
             payments={payments}
             subscribers={visibleSubscribers}
           />

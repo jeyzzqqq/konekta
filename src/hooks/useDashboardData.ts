@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { PostgrestError } from '@supabase/supabase-js'
 import { useAuth } from '../context/AuthContext.tsx'
+import { getBillingSummary, getMonthKey } from '../lib/billing.ts'
 import { supabase } from '../lib/supabase.ts'
 import type { Device, Payment, Subscriber } from '../types/database.ts'
 
@@ -45,9 +46,10 @@ async function fetchDashboardData(userId: string): Promise<{ data: DashboardData
   }
 }
 
-export function useDashboardData() {
+export function useDashboardData(periodMonth?: string) {
   const { user } = useAuth()
   const userId = user?.id ?? ''
+  const [now] = useState(() => new Date())
   const [data, setData] = useState<DashboardData>(emptyData)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -84,5 +86,13 @@ export function useDashboardData() {
     }
   }, [userId])
 
-  return { data, loading, error, refresh }
+  const billingSummaryById = useMemo(
+    () => new Map(data.subscribers.map((subscriber) => [
+      subscriber.id,
+      getBillingSummary(subscriber, data.payments, now, periodMonth ?? getMonthKey(now)),
+    ] as const)),
+    [data.payments, data.subscribers, now, periodMonth],
+  )
+
+  return { data, loading, error, refresh, now, billingSummaryById }
 }

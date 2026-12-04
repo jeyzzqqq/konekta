@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import type { FormEvent } from 'react'
 import { TriangleAlert, X } from 'lucide-react'
-import { getBalance, getDueDay } from '../lib/billing.ts'
+import { getDueDay, getEarliestUnpaidMonth, getMonthKey } from '../lib/billing.ts'
 import type { Payment, Subscriber } from '../types/database.ts'
 
 export type RecordPaymentValues = {
@@ -18,7 +18,6 @@ type RecordPaymentDialogProps = {
   subscribers: Subscriber[]
   payments: Payment[]
   selectedSubscriber: Subscriber | null
-  defaultPeriodMonth?: string
   payment?: Payment | null
   onClose: () => void
   onSave: (values: RecordPaymentValues, paymentId?: string) => Promise<string | null>
@@ -35,34 +34,9 @@ function dateInputValue(date: Date): string {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
 }
 
-function currentMonthKey(date: Date): string {
-  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`
-}
-
 function monthLabel(value: string): string {
   const [year, month] = value.split('-').map(Number)
   return new Date(year, month - 1, 1).toLocaleDateString('en-PH', { month: 'long', year: 'numeric' })
-}
-
-function earliestUnpaidMonth(subscriber: Subscriber | null, payments: Payment[], now: Date): string {
-  const currentMonth = currentMonthKey(now)
-  if (!subscriber) return currentMonth
-
-  const start = new Date(`${subscriber.start_date.slice(0, 10)}T00:00:00`)
-  if (Number.isNaN(start.getTime())) return currentMonth
-  const firstAvailableMonth = new Date(now.getFullYear(), now.getMonth() - 12, 1)
-  const month = new Date(Math.max(
-    new Date(start.getFullYear(), start.getMonth(), 1).getTime(),
-    firstAvailableMonth.getTime(),
-  ))
-  const lastMonth = new Date(now.getFullYear(), now.getMonth(), 1)
-
-  while (month <= lastMonth) {
-    const key = currentMonthKey(month)
-    if (getBalance(subscriber, payments, key) > 0) return key
-    month.setMonth(month.getMonth() + 1)
-  }
-  return currentMonth
 }
 
 function formatShortDate(value: string): string {
@@ -84,7 +58,6 @@ export default function RecordPaymentDialog({
   subscribers,
   payments,
   selectedSubscriber,
-  defaultPeriodMonth,
   payment = null,
   onClose,
   onSave,
@@ -102,14 +75,14 @@ export default function RecordPaymentDialog({
     }
     return active.sort((left, right) => left.name.localeCompare(right.name))
   }, [initialSubscriber, subscribers])
+  const initialPeriodMonth = getEarliestUnpaidMonth(initialSubscriber, payments, today)
   const [subscriberId, setSubscriberId] = useState(payment?.subscriber_id ?? initialSubscriber?.id ?? '')
   const [amount, setAmount] = useState(payment ? String(payment.amount) : initialSubscriber ? String(initialSubscriber.monthly_fee) : '')
   const [amountEdited, setAmountEdited] = useState(Boolean(payment))
   const [paidOn, setPaidOn] = useState(payment?.paid_on.slice(0, 10) ?? dateInputValue(today))
   const [periodMonth, setPeriodMonth] = useState(
     payment?.period_month.slice(0, 7) ??
-      defaultPeriodMonth ??
-      earliestUnpaidMonth(initialSubscriber, payments, today),
+      initialPeriodMonth,
   )
   const [method, setMethod] = useState<'cash' | 'gcash'>(payment?.method === 'gcash' ? 'gcash' : 'cash')
   const [referenceNo, setReferenceNo] = useState(payment?.reference_no ?? '')
@@ -119,12 +92,13 @@ export default function RecordPaymentDialog({
   const selected = availableSubscribers.find((subscriber) => subscriber.id === subscriberId) ?? null
   const monthOptions = Array.from({ length: 15 }, (_, index) => {
     const date = new Date(today.getFullYear(), today.getMonth() - 12 + index, 1)
-    return { value: currentMonthKey(date), label: monthLabel(currentMonthKey(date)) }
+    return { value: getMonthKey(date), label: monthLabel(getMonthKey(date)) }
   })
-  if (defaultPeriodMonth && !monthOptions.some((option) => option.value === defaultPeriodMonth)) {
+  const earliestMonth = getEarliestUnpaidMonth(selected, payments, today)
+  if (!monthOptions.some((option) => option.value === earliestMonth)) {
     monthOptions.push({
-      value: defaultPeriodMonth,
-      label: monthLabel(defaultPeriodMonth),
+      value: earliestMonth,
+      label: monthLabel(earliestMonth),
     })
     monthOptions.sort((left, right) => left.value.localeCompare(right.value))
   }
@@ -206,7 +180,7 @@ export default function RecordPaymentDialog({
                 setSubscriberId(event.target.value)
                 const nextSubscriber = availableSubscribers.find((item) => item.id === event.target.value) ?? null
                 if (!amountEdited) setAmount(nextSubscriber ? String(nextSubscriber.monthly_fee) : '')
-                if (!payment) setPeriodMonth(earliestUnpaidMonth(nextSubscriber, payments, today))
+                if (!payment) setPeriodMonth(getEarliestUnpaidMonth(nextSubscriber, payments, today))
               }}
               value={subscriberId}
             >
