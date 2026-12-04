@@ -19,15 +19,16 @@ import {
 import { NavLink, Outlet, useNavigate } from 'react-router-dom'
 import type { LucideIcon } from 'lucide-react'
 import { useAuth } from '../context/AuthContext.tsx'
+import { AlertsProvider, useAlerts } from '../context/AlertsContext.tsx'
 import '../App.css'
 
-const navigation: { label: string; path: string; icon: LucideIcon; badge?: string }[] = [
+const navigation: { label: string; path: string; icon: LucideIcon }[] = [
   { label: 'Dashboard', path: '/', icon: LayoutDashboard },
   { label: 'Subscribers', path: '/subscribers', icon: Users },
   { label: 'Devices', path: '/devices', icon: Smartphone },
   { label: 'Payments', path: '/payments', icon: CreditCard },
   { label: 'Billing', path: '/billing', icon: ReceiptText },
-  { label: 'Alerts', path: '/alerts', icon: Bell, badge: '3' },
+  { label: 'Alerts', path: '/alerts', icon: Bell },
   { label: 'Reports', path: '/reports', icon: ChartNoAxesColumn },
   { label: 'Settings', path: '/settings', icon: Settings },
 ]
@@ -37,7 +38,16 @@ function getInitialTheme() {
 }
 
 export default function AppShell() {
+  return (
+    <AlertsProvider>
+      <AppShellContent />
+    </AlertsProvider>
+  )
+}
+
+function AppShellContent() {
   const { user, signOut } = useAuth()
+  const { activeCount } = useAlerts()
   const navigate = useNavigate()
   const [darkMode, setDarkMode] = useState(getInitialTheme)
   const [drawerOpen, setDrawerOpen] = useState(false)
@@ -81,7 +91,7 @@ export default function AppShell() {
         </NavLink>
 
         <nav aria-label="Main navigation" className="side-nav">
-          {navigation.map(({ label, path, icon: Icon, badge }) => (
+          {navigation.map(({ label, path, icon: Icon }) => (
             <NavLink
               className={({ isActive }) => `nav-link${isActive ? ' nav-link-active' : ''}`}
               end={path === '/'}
@@ -91,7 +101,9 @@ export default function AppShell() {
             >
               <Icon aria-hidden="true" size={16} strokeWidth={1.8} />
               <span>{label}</span>
-              {badge && <span className="nav-badge">{badge}</span>}
+              {label === 'Alerts' && activeCount > 0 && (
+                <span className="nav-badge">{activeCount}</span>
+              )}
             </NavLink>
           ))}
         </nav>
@@ -130,9 +142,14 @@ export default function AppShell() {
             <input aria-label="Search" placeholder="Search name or MAC address" type="search" />
           </label>
           <div className="topbar-actions">
-            <button aria-label="Notifications" className="notification-button" type="button">
+            <button
+              aria-label={activeCount > 0 ? `Notifications, ${activeCount} active alerts` : 'Notifications'}
+              className="notification-button"
+              onClick={() => navigate('/alerts')}
+              type="button"
+            >
               <Bell aria-hidden="true" size={17} />
-              <span className="notification-dot" />
+              {activeCount > 0 && <span className="notification-dot" />}
             </button>
             <div className="user-menu-wrap">
               <button

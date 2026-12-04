@@ -50,12 +50,47 @@ export type Payment = {
   created_at: string
 }
 
+export type AlertType = 'no_payment' | 'too_many_devices' | 'duplicate_payment' | 'unknown_device'
+export type AlertSeverity = 'critical' | 'warning' | 'info'
+export type AlertStatus = 'active' | 'resolved' | 'dismissed'
+
+export type Alert = {
+  id: string
+  user_id: string
+  type: AlertType
+  severity: AlertSeverity
+  title: string
+  message: string
+  subscriber_id: string | null
+  device_id: string | null
+  dedupe_key: string
+  status: AlertStatus
+  resolved_by: 'user' | 'system' | null
+  created_at: string
+  resolved_at: string | null
+  dismissed_at: string | null
+  cleared_at: string | null
+}
+
+export type AlertSettings = {
+  user_id: string
+  overdue_months: number
+  device_limit: number
+  no_payment_enabled: boolean
+  too_many_devices_enabled: boolean
+  duplicate_payment_enabled: boolean
+  unknown_device_enabled: boolean
+  updated_at: string
+}
+
 export type Database = {
   public: {
     Tables: {
       subscribers: Table<Subscriber>
       devices: Table<Device>
       payments: Table<Payment>
+      alerts: Table<Alert>
+      alert_settings: Table<AlertSettings>
     }
     Views: Record<string, never>
     Functions: Record<string, never>

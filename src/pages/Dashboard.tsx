@@ -16,25 +16,17 @@ import { useNavigate } from 'react-router-dom'
 import RecordPaymentDialog from '../components/RecordPaymentDialog.tsx'
 import type { RecordPaymentValues } from '../components/RecordPaymentDialog.tsx'
 import Toast from '../components/Toast.tsx'
+import { useAlerts } from '../context/AlertsContext.tsx'
 import { useDashboardData } from '../hooks/useDashboardData.ts'
-import { formatPaymentMethod, getBillingSummary, getDueDay, getMonthKey } from '../lib/billing.ts'
+import { formatPaymentMethod, getDueDay, getMonthKey } from '../lib/billing.ts'
 import { supabase } from '../lib/supabase.ts'
-import type { Device, Payment, Subscriber } from '../types/database.ts'
+import type { Subscriber } from '../types/database.ts'
 
 const money = new Intl.NumberFormat('en-PH', {
   style: 'currency',
   currency: 'PHP',
   maximumFractionDigits: 0,
 })
-
-const MAX_DEVICES_PER_SUBSCRIBER = 5
-
-type DashboardAlert = {
-  id: string
-  kind: 'danger' | 'warning'
-  message: string
-  date: string | null
-}
 
 function initials(name: string): string {
   return name.split(/\s+/).slice(0, 2).map((part) => part.charAt(0)).join('').toUpperCase() || 'S'
@@ -51,95 +43,9 @@ function dateFromString(value: string | null): Date | null {
   return Number.isNaN(date.getTime()) ? null : date
 }
 
-function relativeDate(value: string | null): string {
-  const date = dateFromString(value)
-  if (!date) return '—'
-  const days = Math.floor((new Date().setHours(0, 0, 0, 0) - date.getTime()) / 86400000)
-  if (days <= 0) return 'Today'
-  if (days === 1) return 'Yesterday'
-  if (days < 7) return `${days} days ago`
-  return date.toLocaleDateString('en-PH', { month: 'short', day: 'numeric', year: 'numeric' })
-}
-
-function dateOnlyValue(date: Date): string {
-  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
-}
-
-function buildAlerts(
-  data: { subscribers: Subscriber[]; devices: Device[]; payments: Payment[] },
-  now: Date,
-): DashboardAlert[] {
-  const alerts: DashboardAlert[] = []
-  const subscriberById = new Map(data.subscribers.map((subscriber) => [subscriber.id, subscriber]))
-  const paymentsByPeriod = new Map<string, Payment[]>()
-
-  for (const payment of data.payments) {
-    const groupKey = `${payment.subscriber_id}:${payment.period_month}`
-    const periodPayments = paymentsByPeriod.get(groupKey) ?? []
-    periodPayments.push(payment)
-    paymentsByPeriod.set(groupKey, periodPayments)
-  }
-
-  for (const subscriber of data.subscribers.filter((item) => item.status !== 'ended')) {
-    const summary = getBillingSummary(subscriber, data.payments, now)
-    if (summary.unpaidCount >= 2) {
-      alerts.push({
-        id: `no-payment-${subscriber.id}`,
-        kind: 'danger',
-        message: `${subscriber.name} has ${summary.unpaidCount} unpaid months`,
-        date: summary.oldestUnpaidDueDate
-          ? dateOnlyValue(summary.oldestUnpaidDueDate)
-          : subscriber.start_date,
-      })
-    }
-  }
-
-  for (const [groupKey, payments] of paymentsByPeriod) {
-    if (payments.length > 1) {
-      const subscriber = subscriberById.get(payments[0].subscriber_id)
-      alerts.push({
-        id: `duplicate-${groupKey}`,
-        kind: 'warning',
-        message: `Possible duplicate payment: ${subscriber?.name ?? 'Subscriber'} (${new Date(`${payments[0].period_month}T00:00:00`).toLocaleDateString('en-PH', { month: 'short', year: 'numeric' })})`,
-        date: payments.map((payment) => payment.paid_on).sort().at(-1) ?? null,
-      })
-    }
-  }
-
-  const deviceCounts = new Map<string, Device[]>()
-  for (const device of data.devices) {
-    if (device.owner_type === 'unknown') {
-      alerts.push({
-        id: `unknown-device-${device.id}`,
-        kind: 'warning',
-        message: `Unknown device: ${device.device_name || device.mac_address}`,
-        date: device.first_seen ?? device.created_at,
-      })
-    }
-    if (device.owner_type === 'subscriber' && device.subscriber_id) {
-      const subscriberDevices = deviceCounts.get(device.subscriber_id) ?? []
-      subscriberDevices.push(device)
-      deviceCounts.set(device.subscriber_id, subscriberDevices)
-    }
-  }
-
-  for (const [subscriberId, devices] of deviceCounts) {
-    if (devices.length > MAX_DEVICES_PER_SUBSCRIBER) {
-      const subscriber = subscriberById.get(subscriberId)
-      alerts.push({
-        id: `device-limit-${subscriberId}`,
-        kind: 'warning',
-        message: `${subscriber?.name ?? 'Subscriber'} has ${devices.length} devices connected`,
-        date: devices.map((device) => device.created_at).sort().at(-1) ?? null,
-      })
-    }
-  }
-
-  return alerts.sort((left, right) => (right.date ?? '').localeCompare(left.date ?? ''))
-}
-
 export default function Dashboard() {
   const navigate = useNavigate()
+  const { alerts: allAlerts, loading: alertsLoading } = useAlerts()
   const [selectedMonth, setSelectedMonth] = useState(() => getMonthKey(new Date()))
   const { data, loading, error, refresh, now, billingSummaryById } = useDashboardData(selectedMonth)
   const [showGettingStarted, setShowGettingStarted] = useState(
@@ -214,7 +120,9 @@ export default function Dashboard() {
     return null
   }
   const newSubscriberCount = activeSubscribers.filter((subscriber) => subscriber.start_date.slice(0, 7) === currentMonth).length
-  const alerts = buildAlerts(data, now)
+  const alerts = allAlerts
+    .filter((alert) => alert.status === 'active')
+    .sort((left, right) => right.created_at.localeCompare(left.created_at))
   const selectableMonths = Array.from({ length: 12 }, (_, index) => {
     const date = new Date(now.getFullYear(), now.getMonth() - index, 1)
     return { value: getMonthKey(date), label: date.toLocaleDateString('en-PH', { month: 'long', year: 'numeric' }) }
@@ -389,23 +297,23 @@ export default function Dashboard() {
           <PanelHeading title="Alerts">
             <button className="text-link" onClick={() => navigate('/alerts')} type="button">View all</button>
           </PanelHeading>
-          {attentionRows.length ? (
+          {alerts.length ? (
             <ul className="alert-list">
               {alerts.slice(0, 3).map((alert) => {
                 return (
                   <li key={alert.id}>
-                    <span className={`alert-icon ${alert.kind === 'danger' ? 'alert-icon-danger' : 'alert-icon-warning'}`}>
+                    <span className={`alert-icon ${alert.severity === 'critical' ? 'alert-icon-danger' : 'alert-icon-warning'}`}>
                       <AlertTriangle aria-hidden="true" size={15} />
                     </span>
                     <span className="alert-copy">
-                      <strong>{alert.message}</strong>
-                      <small>{relativeDate(alert.date)}</small>
+                      <strong>{alert.title}</strong>
+                      <small>{alert.message}</small>
                     </span>
                   </li>
                 )
               })}
             </ul>
-          ) : loading ? <LoadingLine /> : (
+          ) : loading || alertsLoading ? <LoadingLine /> : (
             <EmptyState icon={<BellIcon />} title="No alerts" text="You're all clear for now." compact />
           )}
         </article>
