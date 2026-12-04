@@ -197,10 +197,7 @@ button {
   width: 34px;
   height: 34px;
   place-items: center;
-  border: 1px solid var(--line);
   border-radius: 8px;
-  background: var(--surface);
-  color: var(--secondary);
   cursor: pointer;
 }
 

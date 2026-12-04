@@ -4,7 +4,7 @@ import { ChevronLeft, ChevronRight, Download, Plus, Search } from 'lucide-react'
 import type { PostgrestError } from '@supabase/supabase-js'
 import { useLocation, useNavigate } from 'react-router-dom'
 import RecordPaymentDialog from '../components/RecordPaymentDialog.tsx'
-import type { RecordPaymentValues } from '../components/RecordPaymentDialog.tsx'
+import type { RecordPaymentSaveResult, RecordPaymentValues } from '../components/RecordPaymentDialog.tsx'
 import Toast from '../components/Toast.tsx'
 import SubscriberFormDialog from '../components/subscribers/SubscriberFormDialog.tsx'
 import type { SubscriberFormValues } from '../components/subscribers/SubscriberFormDialog.tsx'
@@ -239,8 +239,8 @@ export default function Subscribers() {
     return null
   }
 
-  async function savePayment(values: RecordPaymentValues): Promise<string | null> {
-    const { error: saveError } = await supabase.from('payments').insert({
+  async function savePayment(values: RecordPaymentValues): Promise<RecordPaymentSaveResult> {
+    const { data, error: saveError } = await supabase.from('payments').insert({
       subscriber_id: values.subscriber_id,
       amount: values.amount,
       paid_on: values.paid_on,
@@ -248,7 +248,7 @@ export default function Subscribers() {
       method: values.method,
       reference_no: values.reference_no || null,
       notes: values.notes || null,
-    })
+    }).select('id').single()
     if (saveError) return saveError.message
 
     try {
@@ -262,7 +262,7 @@ export default function Subscribers() {
         ? `Payment recorded, but the list could not be refreshed: ${loadError.message}`
         : 'Payment recorded, but the list could not be refreshed.')
     }
-    return null
+    return { paymentId: data.id }
   }
 
   async function toggleSubscriberStatus(subscriber: Subscriber) {

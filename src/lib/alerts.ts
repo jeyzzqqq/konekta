@@ -3,6 +3,7 @@ import { supabase } from './supabase.ts'
 import type {
   Alert,
   AlertSettings,
+  AppNotification,
   Device,
   Payment,
   Subscriber,
@@ -20,7 +21,11 @@ export const defaultAlertSettings: Omit<AlertSettings, 'user_id' | 'updated_at'>
 type AlertCondition = Pick<
   Alert,
   'dedupe_key' | 'type' | 'severity' | 'title' | 'message' | 'subscriber_id' | 'device_id'
->
+> & {
+  notification: Pick<AppNotification, 'type' | 'title' | 'message' | 'link_path' | 'link_label'>
+}
+
+type AlertNotification = AlertCondition['notification']
 
 const money = new Intl.NumberFormat('en-PH', {
   style: 'currency',
@@ -94,6 +99,13 @@ function computeConditions(
         message: `${subscriber.name} ${paymentLine} (${summary.unpaidCount} months overdue, ${money.format(summary.balance)} balance).`,
         subscriber_id: subscriber.id,
         device_id: null,
+        notification: {
+          type: 'no_payment',
+          title: 'Payment overdue',
+          message: `${subscriber.name} has not paid for ${summary.unpaidCount} months. Outstanding balance: ${money.format(summary.balance)}.`,
+          link_path: `/subscribers/${subscriber.id}`,
+          link_label: 'View subscriber',
+        },
       })
     }
   }
@@ -118,6 +130,13 @@ function computeConditions(
         message: `${subscriber.name} has ${subscriberDevices.length} devices registered. The limit is ${settings.device_limit} per subscriber.`,
         subscriber_id: subscriberId,
         device_id: null,
+        notification: {
+          type: 'too_many_devices',
+          title: 'Device limit exceeded',
+          message: `${subscriber.name} has ${subscriberDevices.length} registered devices. The subscriber limit is ${settings.device_limit}.`,
+          link_path: `/subscribers/${subscriberId}`,
+          link_label: 'View subscriber',
+        },
       })
     }
   }
@@ -145,6 +164,13 @@ function computeConditions(
         message: `${subscriber.name} has ${count === 2 ? 'two' : `${count}`} payments recorded for ${monthLabel(month)} (${paymentDates(duplicatePayments)}).`,
         subscriber_id: subscriber.id,
         device_id: null,
+        notification: {
+          type: 'duplicate_payment',
+          title: 'Possible duplicate payment',
+          message: `${subscriber.name} has ${count === 2 ? 'two' : `${count}`} payments recorded for ${monthLabel(month)}.`,
+          link_path: `/payments?subscriber=${subscriber.id}`,
+          link_label: 'Review payments',
+        },
       })
     }
   }
@@ -160,6 +186,13 @@ function computeConditions(
         message: `${device.device_name || device.mac_address} (${device.mac_address}) is marked as unknown.`,
         subscriber_id: null,
         device_id: device.id,
+        notification: {
+          type: 'unknown_device',
+          title: 'Unknown device detected',
+          message: `${device.device_name || device.mac_address} (${device.mac_address}) is marked as unknown.`,
+          link_path: `/devices/${device.id}/edit`,
+          link_label: 'View device',
+        },
       })
     }
   }
@@ -225,6 +258,7 @@ export async function syncAlerts(userId: string): Promise<void> {
       .eq('id', alert.id)
       .eq('user_id', userId)
     if (error) throw error
+    await markAlertNotificationRead(alert.id, userId)
   }
 
   for (const condition of conditions) {
@@ -245,10 +279,76 @@ export async function syncAlerts(userId: string): Promise<void> {
       if (error) throw error
       continue
     }
-    const { error } = await supabase.from('alerts').insert({
-      ...condition,
+    const { notification, ...alertValues } = condition
+    const { data, error } = await supabase.from('alerts').insert({
+      ...alertValues,
       status: 'active',
-    })
+    }).select('id').single()
     if (error && error.code !== '23505') throw error
+    if (data) await insertAlertNotification(data.id, notification)
+  }
+
+  const activeAlerts = openAlerts.filter((alert) =>
+    alert.status === 'active' && currentByKey.has(alert.dedupe_key),
+  )
+  if (!activeAlerts.length) return
+  const { data: existingNotifications, error: existingError } = await supabase.from('notifications')
+    .select('alert_id')
+    .eq('user_id', userId)
+    .in('alert_id', activeAlerts.map((alert) => alert.id))
+  if (existingError) throw existingError
+  const notifiedAlertIds = new Set((existingNotifications ?? [])
+    .map((notification) => notification.alert_id)
+    .filter((id): id is string => id !== null))
+  const notificationByKey = new Map(conditions.map((condition) => [
+    condition.dedupe_key,
+    condition.notification,
+  ]))
+  for (const alert of activeAlerts) {
+    if (notifiedAlertIds.has(alert.id)) continue
+    const notification = notificationByKey.get(alert.dedupe_key) ?? fallbackAlertNotification(alert)
+    await insertAlertNotification(alert.id, notification)
+  }
+}
+
+async function insertAlertNotification(alertId: string, notification: AlertNotification): Promise<void> {
+  const { error } = await supabase.from('notifications').insert({
+    ...notification,
+    alert_id: alertId,
+    read_at: null,
+  })
+  if (error && error.code !== '23505') throw error
+}
+
+async function markAlertNotificationRead(alertId: string, userId: string): Promise<void> {
+  const { error } = await supabase.from('notifications')
+    .update({ read_at: new Date().toISOString() })
+    .eq('alert_id', alertId)
+    .eq('user_id', userId)
+    .is('read_at', null)
+  if (error) throw error
+}
+
+function fallbackAlertNotification(alert: Alert): AlertNotification {
+  const titleByType = {
+    no_payment: 'Payment overdue',
+    too_many_devices: 'Device limit exceeded',
+    duplicate_payment: 'Possible duplicate payment',
+    unknown_device: 'Unknown device detected',
+  } as const
+  const linkPath = alert.device_id
+    ? `/devices/${alert.device_id}/edit`
+    : alert.type === 'duplicate_payment' && alert.subscriber_id
+      ? `/payments?subscriber=${alert.subscriber_id}`
+      : alert.subscriber_id
+        ? `/subscribers/${alert.subscriber_id}`
+        : null
+  return {
+    type: alert.type,
+    title: titleByType[alert.type],
+    message: alert.message,
+    link_path: linkPath,
+    link_label: alert.device_id ? 'View device' :
+      alert.type === 'duplicate_payment' ? 'Review payments' : alert.subscriber_id ? 'View subscriber' : null,
   }
 }

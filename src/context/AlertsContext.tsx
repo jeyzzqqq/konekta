@@ -3,14 +3,21 @@ import type { ReactNode } from 'react'
 import { useAuth } from './AuthContext.tsx'
 import { syncAlerts } from '../lib/alerts.ts'
 import { supabase } from '../lib/supabase.ts'
-import type { Alert } from '../types/database.ts'
+import type { Alert, AppNotification } from '../types/database.ts'
 
 type AlertsContextValue = {
   activeCount: number
   alerts: Alert[]
+  notifications: AppNotification[]
+  unreadCount: number
   loading: boolean
   error: string
+  notificationsLoading: boolean
+  notificationsError: string
   refresh: () => Promise<void>
+  refreshNotifications: () => Promise<void>
+  markRead: (id: string) => Promise<void>
+  markAllRead: () => Promise<void>
   resolve: (id: string) => Promise<void>
   dismiss: (id: string) => Promise<void>
   restore: (id: string) => Promise<void>
@@ -26,14 +33,56 @@ export function AlertsProvider({ children }: AlertsProviderProps) {
   const { user } = useAuth()
   const userId = user?.id ?? ''
   const [alerts, setAlerts] = useState<Alert[]>([])
+  const [notifications, setNotifications] = useState<AppNotification[]>([])
+  const [unreadCount, setUnreadCount] = useState(0)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+  const [notificationsLoading, setNotificationsLoading] = useState(true)
+  const [notificationsError, setNotificationsError] = useState('')
   const lastRefreshAt = useRef(0)
+
+  const refreshNotifications = useCallback(async () => {
+    if (!userId) {
+      setNotifications([])
+      setUnreadCount(0)
+      setNotificationsLoading(false)
+      return
+    }
+    setNotificationsLoading(true)
+    setNotificationsError('')
+    try {
+      const [listResult, countResult] = await Promise.all([
+        supabase.from('notifications')
+          .select('*')
+          .eq('user_id', userId)
+          .order('created_at', { ascending: false })
+          .limit(20),
+        supabase.from('notifications')
+          .select('id', { count: 'exact', head: true })
+          .eq('user_id', userId)
+          .is('read_at', null),
+      ])
+      const failures = [listResult.error, countResult.error]
+        .filter((failure): failure is NonNullable<typeof failure> => failure !== null)
+      if (failures.length) throw new Error(failures.map((failure) => failure.message).join(' · '))
+      setNotifications(listResult.data ?? [])
+      setUnreadCount(countResult.count ?? 0)
+    } catch (loadError: unknown) {
+      setNotificationsError(loadError instanceof Error
+        ? loadError.message
+        : 'Unable to load notifications.')
+    } finally {
+      setNotificationsLoading(false)
+    }
+  }, [userId])
 
   const refresh = useCallback(async () => {
     if (!userId) {
       setAlerts([])
+      setNotifications([])
+      setUnreadCount(0)
       setLoading(false)
+      setNotificationsLoading(false)
       return
     }
     setLoading(true)
@@ -47,12 +96,13 @@ export function AlertsProvider({ children }: AlertsProviderProps) {
         .order('created_at', { ascending: false })
       if (loadError) throw loadError
       setAlerts(data ?? [])
+      await refreshNotifications()
     } catch (loadError: unknown) {
       setError(loadError instanceof Error ? loadError.message : 'Unable to load alerts.')
     } finally {
       setLoading(false)
     }
-  }, [userId])
+  }, [refreshNotifications, userId])
 
   useEffect(() => {
     const timeoutId = window.setTimeout(() => void refresh(), 0)
@@ -92,6 +142,17 @@ export function AlertsProvider({ children }: AlertsProviderProps) {
       setError(updateError.message)
       throw updateError
     }
+    if (update.status === 'resolved' || update.status === 'dismissed') {
+      const { error: notificationError } = await supabase.from('notifications')
+        .update({ read_at: new Date().toISOString() })
+        .eq('alert_id', id)
+        .eq('user_id', userId)
+        .is('read_at', null)
+      if (notificationError) {
+        setNotificationsError(notificationError.message)
+        throw notificationError
+      }
+    }
     await refresh()
   }, [refresh, userId])
 
@@ -111,12 +172,46 @@ export function AlertsProvider({ children }: AlertsProviderProps) {
     dismissed_at: null,
   }), [updateAlert])
 
+  const markRead = useCallback(async (id: string) => {
+    if (!userId) throw new Error('You must be signed in to update notifications.')
+    const { error: updateError } = await supabase.from('notifications')
+      .update({ read_at: new Date().toISOString() })
+      .eq('id', id)
+      .eq('user_id', userId)
+      .is('read_at', null)
+    if (updateError) {
+      setNotificationsError(updateError.message)
+      throw updateError
+    }
+    await refreshNotifications()
+  }, [refreshNotifications, userId])
+
+  const markAllRead = useCallback(async () => {
+    if (!userId) throw new Error('You must be signed in to update notifications.')
+    const { error: updateError } = await supabase.from('notifications')
+      .update({ read_at: new Date().toISOString() })
+      .eq('user_id', userId)
+      .is('read_at', null)
+    if (updateError) {
+      setNotificationsError(updateError.message)
+      throw updateError
+    }
+    await refreshNotifications()
+  }, [refreshNotifications, userId])
+
   const value: AlertsContextValue = {
     activeCount: alerts.filter((alert) => alert.status === 'active').length,
     alerts,
+    notifications,
+    unreadCount,
     loading,
     error,
+    notificationsLoading,
+    notificationsError,
     refresh,
+    refreshNotifications,
+    markRead,
+    markAllRead,
     resolve,
     dismiss,
     restore,

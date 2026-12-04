@@ -12,7 +12,7 @@ import {
 } from 'lucide-react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import RecordPaymentDialog from '../components/RecordPaymentDialog.tsx'
-import type { RecordPaymentValues } from '../components/RecordPaymentDialog.tsx'
+import type { RecordPaymentSaveResult, RecordPaymentValues } from '../components/RecordPaymentDialog.tsx'
 import SubscriberDeleteDialog from '../components/subscribers/SubscriberDeleteDialog.tsx'
 import SubscriberDeviceList from '../components/subscribers/SubscriberDeviceList.tsx'
 import PaymentHistoryTable from '../components/subscribers/PaymentHistoryTable.tsx'
@@ -341,7 +341,7 @@ export default function SubscriberDetails() {
     return null
   }
 
-  async function savePayment(values: RecordPaymentValues): Promise<string | null> {
+  async function savePayment(values: RecordPaymentValues): Promise<RecordPaymentSaveResult> {
     const { data, error: saveError } = await supabase.from('payments').insert({
       subscriber_id: values.subscriber_id,
       amount: values.amount,
@@ -350,10 +350,9 @@ export default function SubscriberDetails() {
       method: values.method,
       reference_no: values.reference_no || null,
       notes: values.notes || null,
-    }).select(paymentFields).single()
+    }).select('id').single()
     if (saveError) return saveError.message
-    setPayments((current) => [data, ...current])
-    return null
+    return { paymentId: data.id }
   }
 
   async function setSubscriberStatus(status: Subscriber['status']): Promise<string | null> {

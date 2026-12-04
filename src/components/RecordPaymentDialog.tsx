@@ -1,7 +1,8 @@
 import { useMemo, useState } from 'react'
 import type { FormEvent } from 'react'
 import { TriangleAlert, X } from 'lucide-react'
-import { getDueDay, getEarliestUnpaidMonth, getMonthKey } from '../lib/billing.ts'
+import { formatPaymentMethod, getDueDay, getEarliestUnpaidMonth, getMonthKey } from '../lib/billing.ts'
+import { supabase } from '../lib/supabase.ts'
 import type { Payment, Subscriber } from '../types/database.ts'
 
 export type RecordPaymentValues = {
@@ -14,13 +15,15 @@ export type RecordPaymentValues = {
   notes: string
 }
 
+export type RecordPaymentSaveResult = string | { paymentId: string } | null
+
 type RecordPaymentDialogProps = {
   subscribers: Subscriber[]
   payments: Payment[]
   selectedSubscriber: Subscriber | null
   payment?: Payment | null
   onClose: () => void
-  onSave: (values: RecordPaymentValues, paymentId?: string) => Promise<string | null>
+  onSave: (values: RecordPaymentValues, paymentId?: string) => Promise<RecordPaymentSaveResult>
   onSaved: (editing: boolean) => Promise<void> | void
 }
 
@@ -36,7 +39,11 @@ function dateInputValue(date: Date): string {
 
 function monthLabel(value: string): string {
   const [year, month] = value.split('-').map(Number)
-  return new Date(year, month - 1, 1).toLocaleDateString('en-PH', { month: 'long', year: 'numeric' })
+  const date = new Date(year, month - 1, 1)
+  const currentYear = new Date().getFullYear()
+  return date.toLocaleDateString('en-PH', year === currentYear
+    ? { month: 'long' }
+    : { month: 'long', year: 'numeric' })
 }
 
 function formatShortDate(value: string): string {
@@ -129,7 +136,7 @@ export default function RecordPaymentDialog({
     setSaving(true)
 
     try {
-      const result = await onSave({
+      const saveResult = await onSave({
         subscriber_id: subscriberId,
         amount: Number(amount),
         paid_on: paidOn,
@@ -138,8 +145,22 @@ export default function RecordPaymentDialog({
         reference_no: referenceNo.trim(),
         notes: notes.trim(),
       }, payment?.id)
-      if (result) setSaveError(result)
+      if (typeof saveResult === 'string') setSaveError(saveResult)
       else {
+        if (!payment && saveResult?.paymentId) {
+          const subscriberName = availableSubscribers.find((item) => item.id === subscriberId)?.name
+          const methodLabel = formatPaymentMethod(method)
+          const via = methodLabel === '—' ? '' : ` via ${methodLabel}`
+          void supabase.from('notifications').insert({
+            type: 'payment_recorded',
+            title: 'Payment recorded',
+            message: `${subscriberName ?? 'Subscriber'} paid ${money.format(Number(amount))} for ${monthLabel(periodMonth)}${via}.`,
+            link_path: `/payments/${saveResult.paymentId}/receipt`,
+            link_label: 'View payment',
+            alert_id: null,
+            read_at: new Date().toISOString(),
+          }).then(() => undefined, () => undefined)
+        }
         await onSaved(Boolean(payment))
         onClose()
       }

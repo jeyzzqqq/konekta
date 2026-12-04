@@ -83,6 +83,21 @@ export type AlertSettings = {
   updated_at: string
 }
 
+export type NotificationType = AlertType | 'payment_recorded'
+
+export type AppNotification = {
+  id: string
+  user_id: string
+  type: NotificationType
+  title: string
+  message: string
+  link_path: string | null
+  link_label: string | null
+  alert_id: string | null
+  created_at: string
+  read_at: string | null
+}
+
 export type Database = {
   public: {
     Tables: {
@@ -91,6 +106,7 @@ export type Database = {
       payments: Table<Payment>
       alerts: Table<Alert>
       alert_settings: Table<AlertSettings>
+      notifications: Table<AppNotification>
     }
     Views: Record<string, never>
     Functions: Record<string, never>

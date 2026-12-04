@@ -12,9 +12,9 @@ import {
   TriangleAlert,
   X,
 } from 'lucide-react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import RecordPaymentDialog from '../components/RecordPaymentDialog.tsx'
-import type { RecordPaymentValues } from '../components/RecordPaymentDialog.tsx'
+import type { RecordPaymentSaveResult, RecordPaymentValues } from '../components/RecordPaymentDialog.tsx'
 import Toast from '../components/Toast.tsx'
 import { useAuth } from '../context/AuthContext.tsx'
 import { formatPaymentMethod } from '../lib/billing.ts'
@@ -91,6 +91,8 @@ function currentMonthLabel(value: string): string {
 export default function Payments() {
   const { user } = useAuth()
   const navigate = useNavigate()
+  const [searchParams] = useSearchParams()
+  const subscriberParam = searchParams.get('subscriber')
   const userId = user?.id ?? ''
   const [payments, setPayments] = useState<Payment[]>([])
   const [subscribers, setSubscribers] = useState<Subscriber[]>([])
@@ -98,9 +100,11 @@ export default function Payments() {
   const [loadError, setLoadError] = useState('')
   const [retry, setRetry] = useState(0)
   const [search, setSearch] = useState('')
-  const [monthFilter, setMonthFilter] = useState(() => monthKey(new Date()))
+  const [monthFilter, setMonthFilter] = useState(() =>
+    subscriberParam ? 'all' : monthKey(new Date()),
+  )
   const [methodFilter, setMethodFilter] = useState<PaymentFilter>('all')
-  const [subscriberFilter, setSubscriberFilter] = useState('all')
+  const [subscriberFilter, setSubscriberFilter] = useState(subscriberParam ?? 'all')
   const [page, setPage] = useState(1)
   const [dialogOpen, setDialogOpen] = useState(false)
   const [editTarget, setEditTarget] = useState<Payment | null>(null)
@@ -145,6 +149,15 @@ export default function Payments() {
     const timeout = window.setTimeout(() => setToast(null), 5000)
     return () => window.clearTimeout(timeout)
   }, [toast])
+
+  useEffect(() => {
+    const timeoutId = window.setTimeout(() => {
+      setSubscriberFilter(subscriberParam ?? 'all')
+      setMonthFilter(subscriberParam ? 'all' : monthKey(new Date()))
+      setPage(1)
+    }, 0)
+    return () => window.clearTimeout(timeoutId)
+  }, [subscriberParam])
 
   const subscriberMap = useMemo(
     () => new Map(subscribers.map((subscriber) => [subscriber.id, subscriber])),
@@ -229,7 +242,7 @@ export default function Payments() {
     URL.revokeObjectURL(url)
   }
 
-  async function savePayment(values: RecordPaymentValues, paymentId?: string): Promise<string | null> {
+  async function savePayment(values: RecordPaymentValues, paymentId?: string): Promise<RecordPaymentSaveResult> {
     const valuesToSave = {
       subscriber_id: values.subscriber_id,
       amount: values.amount,
@@ -239,14 +252,14 @@ export default function Payments() {
       reference_no: values.reference_no || null,
       notes: values.notes || null,
     }
-    const result = paymentId
-      ? await supabase.from('payments').update(valuesToSave)
+    if (paymentId) {
+      const { error } = await supabase.from('payments').update(valuesToSave)
         .eq('id', paymentId)
         .eq('user_id', userId)
-        .select(paymentFields)
-        .single()
-      : await supabase.from('payments').insert(valuesToSave).select(paymentFields).single()
-    return result.error?.message ?? null
+      return error?.message ?? null
+    }
+    const result = await supabase.from('payments').insert(valuesToSave).select('id').single()
+    return result.error ? result.error.message : { paymentId: result.data.id }
   }
 
   async function deletePayment() {

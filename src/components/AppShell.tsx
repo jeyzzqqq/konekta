@@ -20,6 +20,7 @@ import { NavLink, Outlet, useNavigate } from 'react-router-dom'
 import type { LucideIcon } from 'lucide-react'
 import { useAuth } from '../context/AuthContext.tsx'
 import { AlertsProvider, useAlerts } from '../context/AlertsContext.tsx'
+import NotificationsPanel from './notifications/NotificationsPanel.tsx'
 import '../App.css'
 
 const navigation: { label: string; path: string; icon: LucideIcon }[] = [
@@ -142,15 +143,7 @@ function AppShellContent() {
             <input aria-label="Search" placeholder="Search name or MAC address" type="search" />
           </label>
           <div className="topbar-actions">
-            <button
-              aria-label={activeCount > 0 ? `Notifications, ${activeCount} active alerts` : 'Notifications'}
-              className="notification-button"
-              onClick={() => navigate('/alerts')}
-              type="button"
-            >
-              <Bell aria-hidden="true" size={17} />
-              {activeCount > 0 && <span className="notification-dot" />}
-            </button>
+            <NotificationsPanel />
             <div className="user-menu-wrap">
               <button
                 aria-expanded={userMenuOpen}

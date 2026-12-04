@@ -1,7 +1,7 @@
 import { createClient } from '@supabase/supabase-js'
 import type { Database } from '../types/database.ts'
 
-const alertRefreshTables = new Set(['subscribers', 'payments', 'devices', 'alert_settings'])
+const alertRefreshTables = new Set(['subscribers', 'payments', 'devices', 'alert_settings', 'notifications'])
 
 // Keep alert detection in sync with successful source-record writes from every page.
 async function alertsAwareFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {

@@ -14,7 +14,7 @@ import {
 } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import RecordPaymentDialog from '../components/RecordPaymentDialog.tsx'
-import type { RecordPaymentValues } from '../components/RecordPaymentDialog.tsx'
+import type { RecordPaymentSaveResult, RecordPaymentValues } from '../components/RecordPaymentDialog.tsx'
 import Toast from '../components/Toast.tsx'
 import { useAlerts } from '../context/AlertsContext.tsx'
 import { useDashboardData } from '../hooks/useDashboardData.ts'
@@ -106,8 +106,8 @@ export default function Dashboard() {
     ? Math.round(((incomeThisMonth - previousMonthIncome) / previousMonthIncome) * 100)
     : null
 
-  async function savePayment(values: RecordPaymentValues): Promise<string | null> {
-    const { error: saveError } = await supabase.from('payments').insert({
+  async function savePayment(values: RecordPaymentValues): Promise<RecordPaymentSaveResult> {
+    const { data, error: saveError } = await supabase.from('payments').insert({
       subscriber_id: values.subscriber_id,
       amount: values.amount,
       paid_on: values.paid_on,
@@ -115,9 +115,9 @@ export default function Dashboard() {
       method: values.method,
       reference_no: values.reference_no || null,
       notes: values.notes || null,
-    })
+    }).select('id').single()
     if (saveError) return saveError.message
-    return null
+    return { paymentId: data.id }
   }
   const newSubscriberCount = activeSubscribers.filter((subscriber) => subscriber.start_date.slice(0, 7) === currentMonth).length
   const alerts = allAlerts

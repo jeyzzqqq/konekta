@@ -6,7 +6,7 @@ import BillingTable from '../components/billing/BillingTable.tsx'
 import type { BillingTableRow } from '../components/billing/BillingTable.tsx'
 import { BillingEmptyState, BillingLoadError } from '../components/billing/BillingStates.tsx'
 import RecordPaymentDialog from '../components/RecordPaymentDialog.tsx'
-import type { RecordPaymentValues } from '../components/RecordPaymentDialog.tsx'
+import type { RecordPaymentSaveResult, RecordPaymentValues } from '../components/RecordPaymentDialog.tsx'
 import Toast from '../components/Toast.tsx'
 import { useAuth } from '../context/AuthContext.tsx'
 import { getBillingSummary, getMonthKey } from '../lib/billing.ts'
@@ -246,9 +246,9 @@ export default function Billing() {
     URL.revokeObjectURL(url)
   }
 
-  async function savePayment(values: RecordPaymentValues): Promise<string | null> {
+  async function savePayment(values: RecordPaymentValues): Promise<RecordPaymentSaveResult> {
     if (!userId) return 'You must be signed in to record a payment.'
-    const { error } = await supabase.from('payments').insert({
+    const { data, error } = await supabase.from('payments').insert({
       subscriber_id: values.subscriber_id,
       amount: values.amount,
       paid_on: values.paid_on,
@@ -256,8 +256,8 @@ export default function Billing() {
       method: values.method,
       reference_no: values.reference_no || null,
       notes: values.notes || null,
-    })
-    return error?.message ?? null
+    }).select('id').single()
+    return error ? error.message : { paymentId: data.id }
   }
 
   async function refreshAfterPayment() {

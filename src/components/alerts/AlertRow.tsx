@@ -1,4 +1,3 @@
-import { createElement } from 'react'
 import {
   Check,
   CreditCard,
@@ -8,6 +7,8 @@ import {
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { Link } from 'react-router-dom'
+import { createElement } from 'react'
+import { formatRelativeTime } from '../../lib/relativeTime.ts'
 import type { Alert } from '../../types/database.ts'
 
 type AlertRowProps = {
@@ -16,27 +17,6 @@ type AlertRowProps = {
   onResolve: (id: string) => void
   onDismiss: (id: string) => void
   onRestore: (id: string) => void
-}
-
-function relativeTime(value: string): string {
-  const date = new Date(value)
-  if (Number.isNaN(date.getTime())) return '—'
-  const elapsed = Math.max(0, Date.now() - date.getTime())
-  const today = new Date()
-  const ageDays = Math.floor((
-    Date.UTC(today.getFullYear(), today.getMonth(), today.getDate()) -
-    Date.UTC(date.getFullYear(), date.getMonth(), date.getDate())
-  ) / 86400000)
-  if (ageDays === 1) return 'Yesterday'
-  if (ageDays > 1) {
-    return date.toLocaleDateString('en-PH', { month: 'short', day: 'numeric', year: 'numeric' })
-  }
-  const minutes = Math.floor(elapsed / 60000)
-  if (minutes < 1) return 'Just now'
-  if (minutes < 60) return `${minutes} minute${minutes === 1 ? '' : 's'} ago`
-  const hours = Math.floor(minutes / 60)
-  if (hours < 24) return `${hours} hour${hours === 1 ? '' : 's'} ago`
-  return date.toLocaleDateString('en-PH', { month: 'short', day: 'numeric', year: 'numeric' })
 }
 
 function alertIcon(alert: Alert): LucideIcon {
@@ -75,11 +55,11 @@ export default function AlertRow({ alert, tab, onResolve, onDismiss, onRestore }
         <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[10px] text-muted">
           {tab === 'resolved' ? (
             <>
-              <span>Resolved {relativeTime(metaTime)}</span>
+              <span>Resolved {formatRelativeTime(metaTime)}</span>
               {alert.resolved_by === 'system' && <span>Resolved automatically</span>}
             </>
           ) : (
-            <span>{relativeTime(metaTime)}</span>
+            <span>{formatRelativeTime(metaTime)}</span>
           )}
           {viewUrl && (
             <Link className="font-medium text-primary hover:text-primary-hover" to={viewUrl}>
