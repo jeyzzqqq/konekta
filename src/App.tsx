@@ -15,6 +15,7 @@ import ResetPassword from './pages/ResetPassword.tsx'
 import SignUp from './pages/SignUp.tsx'
 import Subscribers from './pages/Subscribers.tsx'
 import SubscriberDetails from './pages/SubscriberDetails.tsx'
+import Billing from './pages/Billing.tsx'
 import VerifyEmail from './pages/VerifyEmail.tsx'
 
 type PublicAuthPageProps = {
@@ -57,7 +58,7 @@ export default function App() {
           <Route path="/devices/new" element={<DeviceForm />} />
           <Route path="/devices/:id/edit" element={<DeviceForm />} />
           <Route path="/payments" element={<Payments />} />
-          <Route path="/billing" element={<PlaceholderPage title="Billing" />} />
+          <Route path="/billing" element={<Billing />} />
           <Route path="/alerts" element={<PlaceholderPage title="Alerts" />} />
           <Route path="/reports" element={<PlaceholderPage title="Reports" />} />
           <Route path="/settings" element={<PlaceholderPage title="Settings" />} />

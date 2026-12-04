@@ -1,6 +1,24 @@
 import type { Payment, Subscriber } from '../types/database.ts'
 
 export type SubscriberPaymentStatus = 'paid' | 'overdue' | 'due soon' | 'upcoming' | 'ended'
+export type BillingStatus = 'overdue' | 'due_soon' | 'upcoming' | 'paid'
+
+export type BillingSummary = {
+  unpaidMonths: string[]
+  unpaidCount: number
+  balance: number
+  oldestUnpaidDueDate: Date | null
+  daysOverdue: number
+  billingStatus: BillingStatus
+}
+
+const millisecondsPerDay = 86400000
+
+export function getCalendarDayDifference(from: Date, to: Date): number {
+  const fromDay = Date.UTC(from.getFullYear(), from.getMonth(), from.getDate())
+  const toDay = Date.UTC(to.getFullYear(), to.getMonth(), to.getDate())
+  return Math.round((toDay - fromDay) / millisecondsPerDay)
+}
 
 export function getDueDay(subscriber: Subscriber): number {
   if (subscriber.due_day !== null) return subscriber.due_day
@@ -83,4 +101,64 @@ export function getSubscriberPaymentStatus(
   if (isOverdue(subscriber, balance, month, now)) return 'overdue'
   if (isDueSoon(subscriber, balance, month, now)) return 'due soon'
   return 'upcoming'
+}
+
+export function getBillingSummary(
+  subscriber: Subscriber,
+  payments: Payment[],
+  now: Date,
+): BillingSummary {
+  const currentMonth = new Date(now.getFullYear(), now.getMonth(), 1)
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate())
+  const start = new Date(`${subscriber.start_date.slice(0, 10)}T00:00:00`)
+  const unpaidMonths: string[] = []
+  let oldestUnpaidDueDate: Date | null = null
+
+  if (!Number.isNaN(start.getTime())) {
+    const month = new Date(start.getFullYear(), start.getMonth(), 1)
+    while (month <= currentMonth) {
+      const monthKey = `${month.getFullYear()}-${String(month.getMonth() + 1).padStart(2, '0')}`
+      const dueDate = getDueDate(subscriber, monthKey)
+      if (dueDate < today && !hasPaymentForMonth(subscriber.id, payments, monthKey)) {
+        unpaidMonths.push(`${monthKey}-01`)
+        if (!oldestUnpaidDueDate) oldestUnpaidDueDate = dueDate
+      }
+      month.setMonth(month.getMonth() + 1)
+    }
+  }
+
+  const unpaidCount = unpaidMonths.length
+  const balance = unpaidCount * subscriber.monthly_fee
+  const daysOverdue = oldestUnpaidDueDate
+    ? getCalendarDayDifference(oldestUnpaidDueDate, today)
+    : 0
+  const currentMonthKey = `${currentMonth.getFullYear()}-${String(currentMonth.getMonth() + 1).padStart(2, '0')}`
+  const currentMonthPaid = hasPaymentForMonth(subscriber.id, payments, currentMonthKey)
+  const currentMonthIsEligible = !Number.isNaN(start.getTime()) &&
+    new Date(start.getFullYear(), start.getMonth(), 1) <= currentMonth
+  const currentMonthUnpaid = currentMonthIsEligible && !currentMonthPaid
+  const currentMonthDueDate = getDueDate(subscriber, currentMonthKey)
+  const daysUntilCurrentDue = getCalendarDayDifference(today, currentMonthDueDate)
+
+  let billingStatus: BillingStatus
+  if (balance > 0) {
+    billingStatus = 'overdue'
+  } else if (currentMonthUnpaid && daysUntilCurrentDue >= 0 && daysUntilCurrentDue <= 7) {
+    billingStatus = 'due_soon'
+  } else if (currentMonthUnpaid) {
+    billingStatus = 'upcoming'
+  } else if (currentMonthPaid) {
+    billingStatus = 'paid'
+  } else {
+    billingStatus = 'upcoming'
+  }
+
+  return {
+    unpaidMonths,
+    unpaidCount,
+    balance,
+    oldestUnpaidDueDate,
+    daysOverdue,
+    billingStatus,
+  }
 }

@@ -18,6 +18,7 @@ type RecordPaymentDialogProps = {
   subscribers: Subscriber[]
   payments: Payment[]
   selectedSubscriber: Subscriber | null
+  defaultPeriodMonth?: string
   payment?: Payment | null
   onClose: () => void
   onSave: (values: RecordPaymentValues, paymentId?: string) => Promise<string | null>
@@ -83,6 +84,7 @@ export default function RecordPaymentDialog({
   subscribers,
   payments,
   selectedSubscriber,
+  defaultPeriodMonth,
   payment = null,
   onClose,
   onSave,
@@ -105,7 +107,9 @@ export default function RecordPaymentDialog({
   const [amountEdited, setAmountEdited] = useState(Boolean(payment))
   const [paidOn, setPaidOn] = useState(payment?.paid_on.slice(0, 10) ?? dateInputValue(today))
   const [periodMonth, setPeriodMonth] = useState(
-    payment?.period_month.slice(0, 7) ?? earliestUnpaidMonth(initialSubscriber, payments, today),
+    payment?.period_month.slice(0, 7) ??
+      defaultPeriodMonth ??
+      earliestUnpaidMonth(initialSubscriber, payments, today),
   )
   const [method, setMethod] = useState<'cash' | 'gcash'>(payment?.method === 'gcash' ? 'gcash' : 'cash')
   const [referenceNo, setReferenceNo] = useState(payment?.reference_no ?? '')
@@ -117,6 +121,13 @@ export default function RecordPaymentDialog({
     const date = new Date(today.getFullYear(), today.getMonth() - 12 + index, 1)
     return { value: currentMonthKey(date), label: monthLabel(currentMonthKey(date)) }
   })
+  if (defaultPeriodMonth && !monthOptions.some((option) => option.value === defaultPeriodMonth)) {
+    monthOptions.push({
+      value: defaultPeriodMonth,
+      label: monthLabel(defaultPeriodMonth),
+    })
+    monthOptions.sort((left, right) => left.value.localeCompare(right.value))
+  }
   const duplicate = payments
     .filter((item) =>
       item.id !== payment?.id &&
